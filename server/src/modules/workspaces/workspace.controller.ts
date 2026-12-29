@@ -72,26 +72,15 @@ export class WorkspaceController {
    * POST /api/workspaces
    * Create a new workspace (user becomes owner)
    */
-  async createWorkspace(req: Request, res: Response, next: NextFunction) {
-    try {
-      const input = req.body;
-      const ownerId = req.user!.id;
-      const ipAddress = getClientIp(req);
-
-      const workspace = await workspaceService.createWorkspace(
-        input,
-        ownerId,
-        ipAddress,
-      );
-
-      res.status(201).json({
-        success: true,
-        message: "Workspace created successfully",
-        data: workspace,
-      });
-    } catch (error: any) {
-      next(error);
-    }
+  async createWorkspace(_req: Request, res: Response, _next: NextFunction) {
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: "WORKSPACE_CREATION_DISABLED",
+        message:
+          "Workspace creation is disabled. Origin CRM uses a single agency workspace.",
+      },
+    });
   }
 
   /**

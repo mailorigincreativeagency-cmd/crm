@@ -18,6 +18,7 @@ import { eq, and, desc, count, sql } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import { ActivityService } from "../activity/activity.service";
 import { mcpOAuthService } from "../mcp/mcp.oauth.service";
+import { AppError } from "../../utils/AppError";
 
 const activityService = new ActivityService();
 
@@ -91,71 +92,15 @@ export class WorkspaceService {
    * Create a new workspace for an existing user (owner)
    */
   async createWorkspace(
-    input: CreateWorkspaceInput,
-    ownerId: string,
-    ipAddress?: string,
-  ) {
-    const { name, description } = input;
-
-    // Check if workspace name already exists for this owner
-    const [existingWorkspace] = await db
-      .select()
-      .from(workspaces)
-      .where(and(eq(workspaces.name, name), eq(workspaces.ownerId, ownerId)))
-      .limit(1);
-
-    if (existingWorkspace) {
-      throw new Error("You already have a workspace with this name");
-    }
-
-    const workspaceId = uuidv4();
-
-    // Create workspace
-    await db.insert(workspaces).values({
-      id: workspaceId,
-      name,
-      description: description || `${name} workspace`,
-      ownerId,
-    });
-
-    // Create default attendance settings
-    await db.insert(attendanceSettings).values({
-      id: uuidv4(),
-      workspaceId,
-      minimumPresentMinutes: 480,
-      minimumHalfDayMinutes: 240,
-    });
-
-    // Add owner as Admin member
-    const [adminRole] = await db
-      .select()
-      .from(roles)
-      .where(eq(roles.name, "Admin"))
-      .limit(1);
-
-    if (adminRole) {
-      await db.insert(workspaceMembers).values({
-        id: uuidv4(),
-        userId: ownerId,
-        workspaceId: workspaceId,
-        roleId: adminRole.id,
-        teamId: null,
-      });
-    }
-
-    // Log activity
-    await activityService.logActivity({
-      userId: ownerId,
-      workspaceId: workspaceId,
-      action: "Create",
-      actionTitle: `created workspace "${name}"`,
-      entityType: "workspace",
-      entityId: workspaceId,
-      details: { workspaceName: name },
-      ipAddress: ipAddress,
-    });
-
-    return this.getWorkspaceById(workspaceId);
+    _input: CreateWorkspaceInput,
+    _ownerId: string,
+    _ipAddress?: string,
+  ): Promise<never> {
+    throw new AppError(
+      "Workspace creation is disabled. Origin CRM uses a single agency workspace.",
+      403,
+      "WORKSPACE_CREATION_DISABLED",
+    );
   }
 
   /**
