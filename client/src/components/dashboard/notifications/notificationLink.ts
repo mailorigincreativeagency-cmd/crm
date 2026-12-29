@@ -41,30 +41,6 @@ export function resolveNotificationLink(item: {
     target = `/dashboard/tasks?taskId=${encodeURIComponent(item.entityId)}`;
   }
 
-  if (!target && item.entityType === "leave") {
-    const query = item.entityId
-      ? `?leaveId=${encodeURIComponent(item.entityId)}`
-      : "";
-    target =
-      item.type === "leave.requested"
-        ? `/dashboard/leave-management${query}`
-        : `/dashboard/leaves${query}`;
-  }
-
-  if (!target && item.entityType === "reimbursement") {
-    const query = item.entityId
-      ? `?claimId=${encodeURIComponent(item.entityId)}`
-      : "";
-    target =
-      item.type === "reimbursement.requested"
-        ? `/dashboard/reimbursment-management${query}`
-        : `/dashboard/claim-reimbursement${query}`;
-  }
-
-  if (!target && item.entityType === "announcement" && item.entityId) {
-    target = `/dashboard/announcements/${encodeURIComponent(item.entityId)}`;
-  }
-
   if (!target) {
     return "/dashboard/notifications";
   }

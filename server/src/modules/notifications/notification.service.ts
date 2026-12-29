@@ -379,15 +379,9 @@ export class NotificationService {
       conditions.push(eq(notifications.type, "task.mention"));
     } else if (normalizedTab === "tasks") {
       conditions.push(eq(notifications.category, "task"));
-    } else if (normalizedTab === "hr") {
-      conditions.push(eq(notifications.category, "hr"));
-    } else if (normalizedTab === "announcements") {
-      conditions.push(eq(notifications.category, "company"));
     } else {
       const validCategories: NotificationCategory[] = [
         "task",
-        "hr",
-        "company",
         "system",
         "direct",
       ];
@@ -411,8 +405,6 @@ export class NotificationService {
           unread: sql<number>`COALESCE(SUM(CASE WHEN ${notifications.readAt} IS NULL THEN 1 ELSE 0 END), 0)`,
           mentions: sql<number>`COALESCE(SUM(CASE WHEN ${notifications.type} = 'task.mention' THEN 1 ELSE 0 END), 0)`,
           tasks: sql<number>`COALESCE(SUM(CASE WHEN ${notifications.category} = 'task' THEN 1 ELSE 0 END), 0)`,
-          hr: sql<number>`COALESCE(SUM(CASE WHEN ${notifications.category} = 'hr' THEN 1 ELSE 0 END), 0)`,
-          announcements: sql<number>`COALESCE(SUM(CASE WHEN ${notifications.category} = 'company' THEN 1 ELSE 0 END), 0)`,
         })
         .from(notifications)
         .where(baseWhere),
@@ -452,8 +444,6 @@ export class NotificationService {
         unread: Number(countsRow?.unread ?? 0),
         mentions: Number(countsRow?.mentions ?? 0),
         tasks: Number(countsRow?.tasks ?? 0),
-        hr: Number(countsRow?.hr ?? 0),
-        announcements: Number(countsRow?.announcements ?? 0),
       },
       items: rows,
     };
@@ -528,10 +518,6 @@ export class NotificationService {
       conditions.push(eq(notifications.type, "task.mention"));
     } else if (tab === "tasks") {
       conditions.push(eq(notifications.category, "task"));
-    } else if (tab === "hr") {
-      conditions.push(eq(notifications.category, "hr"));
-    } else if (tab === "announcements") {
-      conditions.push(eq(notifications.category, "company"));
     }
 
     const [result] = await db

@@ -166,18 +166,6 @@ export class DashboardController {
     }
   }
 
-  async getPendingApprovals(req: Request, res: Response, next: NextFunction) {
-    try {
-      const data = await dashboardService.getPendingApprovals(
-        req.user!.workspaceId,
-        req.user!.permissions || [],
-      );
-      res.json({ success: true, data });
-    } catch (error: any) {
-      next(error);
-    }
-  }
-
   async getUpcomingHighlights(req: Request, res: Response, next: NextFunction) {
     try {
       const data = await dashboardService.getUpcomingHighlights(

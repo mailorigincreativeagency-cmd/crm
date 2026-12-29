@@ -12,25 +12,13 @@ import teamRoutes from "./modules/teams/team.routes";
 import emailRoutes from "./modules/email/email.routes";
 import emailOutboxRoutes from "./modules/email/email-outbox.routes";
 import notificationRoutes from "./modules/notifications/notification.routes";
-import announcementRoutes from "./modules/announcements/announcement.routes";
 import { servePublicEmailAsset } from "./modules/email/email.assets";
-import attendanceRoutes from "./modules/attendance/attendance.routes";
-import attendanceSettingsRoutes from "./modules/attendance/attendance-setting.routes";
-import leaveRoutes from "./modules/leaves/leave.routes";
 import taskRoutes from "./modules/tasks/task.routes";
 import eventRoutes from "./modules/events/user-event.routes";
 import dashboardRoutes from "./modules/dashboard/dashboard.routes";
 import kanbanRoutes from "./modules/kanban/kanban.routes";
 import calendarRoutes from "./modules/calendar/calendar.routes";
-import hrCalendarRoutes from "./modules/hr-calendar/hr-calendar.routes";
-import hrDashboardRoutes from "./modules/hr-dashboard/hr-dashboard.routes";
 import analyticsRoutes from "./modules/analytics/analytics.routes";
-import leaveTypesRoutes from "./modules/leave-types/leave-types.routes";
-import reimbursementRoutes from "./modules/reimbursements/reimbursement.routes";
-import {
-  authenticateReimbursementFileView,
-  serveReimbursementFile,
-} from "./modules/reimbursements/reimbursement.files";
 import {
   authenticateTaskAttachmentView,
   taskAttachmentService,
@@ -150,7 +138,7 @@ app.use(cors(corsOptions));
 // Gzip/deflate JSON and text responses >= 1 KB, while strictly skipping
 // binary downloads, images, media, Range streaming, and pre-compressed payloads.
 const SKIP_COMPRESSION_PATH =
-  /\/file(?:\?|$)|^\/api\/reimbursements\/files\/|^\/uploads\/|^\/api\/users\/avatar\/|^\/api\/email-assets\//i;
+  /\/file(?:\?|$)|^\/uploads\/|^\/api\/users\/avatar\/|^\/api\/email-assets\//i;
 const SKIP_COMPRESSION_CONTENT_TYPE =
   /^(?:image|video|audio|font)\/|^application\/(?:pdf|zip|gzip|x-gzip|x-7z-compressed|x-rar-compressed|octet-stream)/i;
 
@@ -191,21 +179,6 @@ app.use(express.urlencoded({ limit: "50mb", extended: true }));
 app.use(authenticatedUserLimiter);
 app.use(anonymousIpLimiter);
 
-// Reimbursement receipts, proofs, and QR codes are strictly private:
-// served only to authenticated same-workspace users with reimbursement view access.
-// Both the primary API route and the legacy /uploads/reimbursements/:filename route
-// use the exact same auth + workspace + permission checks (no public static access).
-app.get(
-  "/api/reimbursements/files/:filename",
-  authenticateReimbursementFileView,
-  serveReimbursementFile,
-);
-app.get(
-  "/uploads/reimbursements/:filename",
-  authenticateReimbursementFileView,
-  serveReimbursementFile,
-);
-
 // Task attachments are strictly private: served only to authenticated same-workspace
 // users who can view the owning task/sub-task (supports Bearer or verified refreshToken cookie
 // for inline <img>/<audio>/<video> streaming with HTTP Range support).
@@ -229,20 +202,12 @@ app.use("/api/teams", teamRoutes);
 app.use("/api/email", emailRoutes);
 app.use("/api/admin/email-outbox", emailOutboxRoutes);
 app.use("/api/notifications", notificationRoutes);
-app.use("/api/announcements", announcementRoutes);
-app.use("/api/attendance", attendanceRoutes);
-app.use("/api/attendance/settings", attendanceSettingsRoutes);
-app.use("/api/leaves", leaveRoutes);
 app.use("/api/tasks", taskRoutes);
 app.use("/api/events", eventRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/kanban", kanbanRoutes);
 app.use("/api/calendar", calendarRoutes);
-app.use("/api/hr-calendar", hrCalendarRoutes);
-app.use("/api/hr-dashboard", hrDashboardRoutes);
 app.use("/api/analytics", analyticsRoutes);
-app.use("/api/leave-types", leaveTypesRoutes);
-app.use("/api/reimbursements", reimbursementRoutes);
 app.use("/api/mcp", createMcpApiRouter());
 
 // Health check

@@ -53,8 +53,6 @@ const EMPTY_COUNTS: NotificationCounts = {
   unread: 0,
   mentions: 0,
   tasks: 0,
-  hr: 0,
-  announcements: 0,
 };
 
 const VALID_TABS = new Set<string>(NOTIFICATION_FILTER_TABS.map((t) => t.key));
@@ -277,7 +275,7 @@ export default function Notifications() {
             )}
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            Mentions, task updates, HR requests, and workspace announcements.
+            Mentions, task updates, and event reminders.
           </p>
         </div>
 

@@ -6,10 +6,7 @@ import { teams, users, workspaceMembers } from "../../db/schema";
 import { TaskService } from "../tasks/task.service";
 import { DashboardService } from "../dashboard/dashboard.service";
 import { UserEventService } from "../events/user-event.service";
-import { LeaveService } from "../leaves/leave.service";
-import { LeaveTypesService } from "../leave-types/leave-types.service";
 import { TeamService } from "../teams/team.service";
-import { getWorkspaceScheduleData } from "../calendar/work-schedule.helper";
 import { mcpSettingsService } from "./mcp.settings.service";
 import { logMcpAudit } from "./mcp.audit";
 import { sanitizeUntrustedText } from "./mcp.security";
@@ -19,8 +16,6 @@ import type { TaskAccessActor } from "../tasks/task.access";
 const taskService = new TaskService();
 const dashboardService = new DashboardService();
 const userEventService = new UserEventService();
-const leaveService = new LeaveService();
-const leaveTypesService = new LeaveTypesService();
 const teamService = new TeamService();
 
 const READ_ONLY_ANNOTATIONS = {
@@ -377,123 +372,6 @@ export function registerStage1ReadTools(
             id: i.id,
             name: sanitizeUntrustedText(i.name, 120),
           })),
-        }));
-      }),
-  );
-
-  // 5. get_work_schedule
-  server.registerTool(
-    "get_work_schedule",
-    {
-      title: "Get Work Schedule & Holidays",
-      description:
-        "Get the workspace timezone, weekly off days (0=Sunday..6=Saturday), and company holidays.",
-      inputSchema: {
-        start: z
-          .string()
-          .regex(/^\d{4}-\d{2}-\d{2}$/)
-          .optional(),
-        end: z
-          .string()
-          .regex(/^\d{4}-\d{2}-\d{2}$/)
-          .optional(),
-        year: z.number().int().min(1970).max(2100).optional(),
-      },
-      annotations: READ_ONLY_ANNOTATIONS,
-    },
-    async (args: { start?: string; end?: string; year?: number }) =>
-      runAuditedRead(principal, "get_work_schedule", ipAddress, async () => {
-        const schedule = await getWorkspaceScheduleData(principal.workspaceId, {
-          start: args.start,
-          end: args.end,
-          year: args.year,
-        });
-        return {
-          timezone: schedule.timezone,
-          weeklyOffDays: schedule.weeklyOffDays,
-          holidays: schedule.holidays.map((h) => ({
-            id: h.id,
-            date: h.holidayDate,
-            name: sanitizeUntrustedText(h.name, 150),
-          })),
-        };
-      }),
-  );
-
-  // 6. list_own_leaves
-  server.registerTool(
-    "list_own_leaves",
-    {
-      title: "List My Leave Requests",
-      description: "List the signed-in user's own leave requests.",
-      inputSchema: {},
-      annotations: READ_ONLY_ANNOTATIONS,
-    },
-    async () =>
-      runAuditedRead(principal, "list_own_leaves", ipAddress, async () => {
-        const list = await leaveService.getMyLeaves(
-          principal.workspaceId,
-          principal.userId,
-        );
-        return (list || []).slice(0, 100).map((l: any) => ({
-          id: l.id,
-          leaveType: sanitizeUntrustedText(l.leaveType, 100),
-          fromDate: l.fromDate,
-          toDate: l.toDate,
-          days: l.days,
-          status: l.status,
-          reason: sanitizeUntrustedText(l.reason, 1000),
-        }));
-      }),
-  );
-
-  // 7. get_leave_balances
-  server.registerTool(
-    "get_leave_balances",
-    {
-      title: "Get My Leave Balances",
-      description:
-        "Get the signed-in user's remaining leave balances for the current year in the workspace timezone.",
-      inputSchema: {},
-      annotations: READ_ONLY_ANNOTATIONS,
-    },
-    async () =>
-      runAuditedRead(principal, "get_leave_balances", ipAddress, async () => {
-        const balances = await leaveService.getLeaveBalance(
-          principal.workspaceId,
-          principal.userId,
-        );
-        return (balances || []).map((b: any) => ({
-          id: b.id,
-          name: sanitizeUntrustedText(b.name, 100),
-          isPaid: Boolean(b.isPaid),
-          totalDays: b.totalDays,
-          usedDays: b.usedDays,
-          remainingDays: b.remainingDays,
-          exhausted: Boolean(b.exhausted),
-        }));
-      }),
-  );
-
-  // 8. list_leave_types
-  server.registerTool(
-    "list_leave_types",
-    {
-      title: "List Leave Types",
-      description: "List active leave types available in the workspace.",
-      inputSchema: {},
-      annotations: READ_ONLY_ANNOTATIONS,
-    },
-    async () =>
-      runAuditedRead(principal, "list_leave_types", ipAddress, async () => {
-        const list = await leaveTypesService.getActive(principal.workspaceId);
-        return (list || []).map((lt) => ({
-          id: lt.id,
-          name: sanitizeUntrustedText(lt.name, 100),
-          description: sanitizeUntrustedText(lt.description, 300),
-          isPaid: Boolean(lt.isPaid),
-          defaultDays: lt.defaultDays,
-          requiresApproval: Boolean(lt.requiresApproval),
         }));
       }),
   );

@@ -5,23 +5,14 @@ import {
   users,
   teams,
   taskAssignees,
-  leaves,
-  attendance,
-  attendanceSettings,
-  workspaceHolidays,
   workspaceMembers,
-  leaveTypes,
 } from "../../db/schema";
 import { eq, and, or, asc, isNotNull, gte, lte, inArray, exists } from "drizzle-orm";
 import { ActivityService } from "../activity/activity.service";
 import { getWorkspaceTimezone } from "../../utils/workspace";
 import { getWorkspaceDateString, getUTCFromLocal } from "../../utils/timezone";
 import { AppError } from "../../utils/AppError";
-import {
-  DEFAULT_MISSED_PUNCH_IN_TIME,
-  isValidIsoDate,
-  parseWeeklyOffDays,
-} from "../attendance/attendance-settings.service";
+import { isValidIsoDate } from "../../utils/dateSchedule";
 import { getWorkspaceScheduleData } from "./work-schedule.helper";
 import {
   batchCanActorViewTasks,
@@ -429,7 +420,7 @@ export class CalendarService {
   }
 
   /**
-   * Get all calendar events (tasks + leaves + attendance)
+   * Get all calendar events (tasks only; HR leaves/attendance removed in Origin CRM)
    */
   async getAllCalendarEvents(
     workspaceId: string,
@@ -438,30 +429,6 @@ export class CalendarService {
     userTeamId?: string | null,
     range?: { start?: string; end?: string },
   ) {
-    const timeZone = await getWorkspaceTimezone(workspaceId);
-
-    // Authorization logic
-    const canManageAll =
-      userPermissions.includes("user_management") ||
-      userPermissions.includes("hr_calendar");
-    const canManageTeam = userPermissions.includes("team_management");
-    const canSeeLeaveCards = canManageTeam && !canManageAll;
-
-    const now = new Date();
-    const hasStart = Boolean(range?.start && isValidIsoDate(range.start));
-    const hasEnd = Boolean(range?.end && isValidIsoDate(range.end));
-
-    // Calculate month boundaries using the workspace's perspective when no explicit range is passed
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-
-    const startStr = hasStart
-      ? range!.start!
-      : getWorkspaceDateString(timeZone, startOfMonth);
-    const endStr = hasEnd
-      ? range!.end!
-      : getWorkspaceDateString(timeZone, endOfMonth);
-
     // 1. Fetch Tasks (date-range filtered when start/end provided)
     const tasks = await this.getCalendarTasks(
       workspaceId,
@@ -471,105 +438,13 @@ export class CalendarService {
       range,
     );
 
-    // 2. Fetch Leaves
-    let leaveEvents: any[] = [];
-    if (canSeeLeaveCards && userTeamId) {
-      const teamMembers = await db
-        .select({ userId: workspaceMembers.userId })
-        .from(workspaceMembers)
-        .where(
-          and(
-            eq(workspaceMembers.workspaceId, workspaceId),
-            eq(workspaceMembers.teamId, userTeamId),
-          ),
-        );
-
-      const teamMemberIds = teamMembers
-        .map((m) => m.userId)
-        .filter((id) => id !== userId);
-
-      if (teamMemberIds.length > 0) {
-        const leaveConds: any[] = [
-          eq(leaves.workspaceId, workspaceId),
-          eq(leaves.status, "APPROVED"),
-          inArray(leaves.userId, teamMemberIds),
-        ];
-        if (hasStart) leaveConds.push(gte(leaves.endDate, startStr));
-        if (hasEnd) leaveConds.push(lte(leaves.startDate, endStr));
-
-        const leavesList = await db
-          .select({
-            id: leaves.id,
-            startDate: leaves.startDate,
-            endDate: leaves.endDate,
-            leaveTypeName: leaveTypes.name,
-            userName: users.name,
-          })
-          .from(leaves)
-          .leftJoin(users, eq(leaves.userId, users.id))
-          .leftJoin(leaveTypes, eq(leaves.leaveTypeId, leaveTypes.id))
-          .where(and(...leaveConds));
-
-        leavesList.forEach((leave) => {
-          let d = new Date(leave.startDate);
-          const end = new Date(leave.endDate);
-
-          // Use workspace-aware date generation for each day in the leave span
-          while (d <= end) {
-            const dateStr = getWorkspaceDateString(timeZone, d);
-            if ((!hasStart || dateStr >= startStr) && (!hasEnd || dateStr <= endStr)) {
-              leaveEvents.push({
-                id: `leave-${leave.id}-${dateStr}`,
-                title: `${leave.userName} - ${leave.leaveTypeName || "Leave"}`,
-                type: "leave",
-                leaveType: leave.leaveTypeName,
-                userName: leave.userName,
-                dueDate: dateStr,
-                initials:
-                  leave.userName
-                    ?.split(" ")
-                    .map((n: string) => n[0])
-                    .join("")
-                    .toUpperCase() || "",
-              });
-            }
-            d.setDate(d.getDate() + 1);
-          }
-        });
-      }
-    }
-
-    // 3. Fetch Attendance
-    const attendanceRecords = await db
-      .select({ date: attendance.date, status: attendance.status })
-      .from(attendance)
-      .where(
-        and(
-          eq(attendance.workspaceId, workspaceId),
-          eq(attendance.userId, userId),
-          gte(attendance.date, startStr),
-          lte(attendance.date, endStr),
-        ),
-      );
-
-    // Consistent date mapping using the stored YYYY-MM-DD format
-    const attendanceDays = attendanceRecords.map((record) => ({
-      date: record.date, // Retaining 'YYYY-MM-DD' for cleaner frontend parsing
-      status: record.status,
-    }));
-
     return {
       tasks,
-      leaves: leaveEvents,
-      attendance: attendanceDays,
-      canSeeLeaveCards,
     };
   }
 
   /**
-   * Read-only work schedule for any active member of the workspace:
-   * holidays, weekly off days, workspace timezone, and whether punch-in reminders are enabled.
-   * Never exposes or mutates Admin/HR settings or other workspaces' data.
+   * Read-only work schedule for any active member of the workspace (timezone + weekly off days).
    */
   async getWorkSchedule(
     workspaceId: string,
@@ -599,20 +474,6 @@ export class CalendarService {
     }
 
     return getWorkspaceScheduleData(workspaceId, range);
-  }
-
-  // FIXED: Removed formatLeaveType method since we use dynamic names from DB
-  // The leave type name comes directly from leaveTypes table now
-
-  private formatAttendanceStatus(status: string): string {
-    const statusMap: Record<string, string> = {
-      PRESENT: "Present",
-      LATE: "Late",
-      ABSENT: "Absent",
-      HALF_DAY: "Half Day",
-      ON_LEAVE: "On Leave",
-    };
-    return statusMap[status] || status;
   }
 
   // ==================== HELPERS ====================

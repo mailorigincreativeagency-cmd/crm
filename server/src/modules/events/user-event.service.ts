@@ -2,11 +2,9 @@ import { v4 as uuidv4 } from "uuid";
 import { and, asc, eq, exists, gt, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "../../db/drizzle";
 import {
-  attendanceSettings,
   userEventInvitees,
   userEvents,
   users,
-  workspaceHolidays,
   workspaceMembers,
   workspaces,
 } from "../../db/schema";
@@ -237,38 +235,14 @@ export class UserEventService {
   }
 
   private async getHolidayOrWeekOffWarning(
-    workspaceId: string,
+    _workspaceId: string,
     eventDate: string,
   ): Promise<string | undefined> {
-    const [[holiday], [settings]] = await Promise.all([
-      db
-        .select({ name: workspaceHolidays.name })
-        .from(workspaceHolidays)
-        .where(
-          and(
-            eq(workspaceHolidays.workspaceId, workspaceId),
-            eq(workspaceHolidays.holidayDate, eventDate),
-          ),
-        )
-        .limit(1),
-      db
-        .select({ weeklyOffDays: attendanceSettings.weeklyOffDays })
-        .from(attendanceSettings)
-        .where(eq(attendanceSettings.workspaceId, workspaceId))
-        .limit(1),
-    ]);
-
-    const parts: string[] = [];
-    if (holiday) {
-      parts.push(`"${holiday.name}" (company holiday)`);
+    const weeklyOffSet = new Set(parseWeeklyOffDays(undefined));
+    if (!weeklyOffSet.has(getWeekdayOfIsoDate(eventDate))) {
+      return undefined;
     }
-    const weeklyOffSet = new Set(parseWeeklyOffDays(settings?.weeklyOffDays));
-    if (weeklyOffSet.has(getWeekdayOfIsoDate(eventDate))) {
-      parts.push("a weekly off day");
-    }
-
-    if (parts.length === 0) return undefined;
-    return `Note: ${formatDateDDMMYYYY(eventDate)} falls on ${parts.join(" and ")}.`;
+    return `Note: ${formatDateDDMMYYYY(eventDate)} falls on a weekly off day.`;
   }
 
   private async hydrateEvents(

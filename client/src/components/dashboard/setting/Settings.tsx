@@ -70,7 +70,6 @@ import { NotificationPreferences } from "../notifications/NotificationPreference
 import { ConnectedAiApps } from "./ConnectedAiApps";
 import apiClient from "@/api/client";
 import { useAuthStore, useNotificationStore } from "@/stores";
-import LeaveRequest from "../leave_management/LeaveRequest";
 
 export default function Settings() {
   const navigate = useNavigate();
@@ -99,13 +98,6 @@ export default function Settings() {
   const [isSavingPhone, setIsSavingPhone] = useState(false);
   const [phone, setPhone] = useState(user?.phone || "");
   const [phoneError, setPhoneError] = useState("");
-  const [switchingWorkspace, setSwitchingWorkspace] = useState<string | null>(
-    null,
-  );
-
-  // Workspace data
-  const workspaces = user?.workspaces || [];
-  const currentWorkspaceId = user?.activeWorkspaceId;
 
   // Password form
   const [passwordForm, setPasswordForm] = useState({
@@ -124,53 +116,6 @@ export default function Settings() {
       setPhone(user.phone);
     }
   }, [user?.phone]);
-
-  // ==================== WORKSPACE SWITCH ====================
-
-  const handleSwitchWorkspace = async (
-    workspaceId: string,
-    workspaceName: string,
-  ) => {
-    if (workspaceId === currentWorkspaceId) {
-      toast.info("You are already in this workspace");
-      return;
-    }
-
-    setSwitchingWorkspace(workspaceId);
-    try {
-      const response = await apiClient.post(
-        `/workspaces/${workspaceId}/switch`,
-      );
-
-      if (response.data.success) {
-        const { id, name, accessToken, permissions, role } = response.data.data;
-
-        // ✅ Update store with new token (which has correct workspaceId)
-        if (user) {
-          useAuthStore.getState().setAuth(
-            {
-              ...user,
-              activeWorkspaceId: id,
-              activeWorkspaceName: name,
-              role: role,
-              permissions: permissions,
-            },
-            accessToken,
-          );
-        }
-
-        toast.success(`Switched to "${name}"`, {
-          description: "Redirecting to dashboard...",
-        });
-
-        setTimeout(() => navigate("/dashboard"), 500);
-      }
-    } catch (error: any) {
-      toast.error(error.response?.data?.error || "Failed to switch workspace");
-    } finally {
-      setSwitchingWorkspace(null);
-    }
-  };
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [cropFile, setCropFile] = useState<File | null>(null);
@@ -361,7 +306,7 @@ export default function Settings() {
         title="Profile & Settings"
         badge={user?.role || undefined}
         badgeTone="emerald"
-        description="Manage your profile, workspaces, appearance, security, and notifications."
+        description="Manage your profile, appearance, security, and notifications."
       />
 
       {/* ==================== PROFILE CARD ==================== */}
@@ -606,85 +551,6 @@ export default function Settings() {
         </CardContent>
       </SurfaceCard>
 
-      {/* ==================== WORKSPACES CARD ==================== */}
-      {workspaces.length > 1 && (
-        <SurfaceCard className="overflow-hidden">
-          <CardHeader className="border-b border-border bg-muted/30 px-4 py-4 sm:px-6">
-            <CardTitle className="flex items-center gap-2 text-base font-semibold">
-              <Building2 className="h-4 w-4 text-primary" />
-              Your Workspaces
-            </CardTitle>
-            <CardDescription>
-              You are a member of {workspaces.length} workspaces. Switch between
-              them anytime.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="p-4 sm:p-6">
-            <div className="space-y-2.5">
-              {workspaces.map((ws) => {
-                const isActive = ws.workspaceId === currentWorkspaceId;
-                const isSwitching = switchingWorkspace === ws.workspaceId;
-
-                return (
-                  <div
-                    key={ws.workspaceId}
-                    className={`flex flex-col gap-3 rounded-xl border p-3.5 transition-colors motion-reduce:transition-none sm:flex-row sm:items-center sm:justify-between ${
-                      isActive
-                        ? "border-primary/50 bg-emerald-50/50 dark:bg-emerald-950/20"
-                        : "border-border hover:bg-muted/40"
-                    }`}
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-                        <Building2 className="h-5 w-5 text-primary" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <p className="truncate font-medium text-foreground">
-                            {ws.workspaceName}
-                          </p>
-                          {isActive && (
-                            <Badge className="gap-1 bg-emerald-100 text-xs text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
-                              <Check className="h-3 w-3" />
-                              Current
-                            </Badge>
-                          )}
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          Role: {ws.roleName}
-                        </p>
-                      </div>
-                    </div>
-
-                    {!isActive && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          handleSwitchWorkspace(
-                            ws.workspaceId,
-                            ws.workspaceName,
-                          )
-                        }
-                        disabled={isSwitching}
-                        className="min-h-[44px] w-full shrink-0 cursor-pointer gap-1.5 sm:min-h-[36px] sm:w-auto"
-                      >
-                        {isSwitching ? (
-                          <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-                        ) : (
-                          <ArrowRight className="h-4 w-4" />
-                        )}
-                        Switch
-                      </Button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </SurfaceCard>
-      )}
-
       {/* ==================== APPEARANCE CARD ==================== */}
       <SurfaceCard className="overflow-hidden">
         <CardHeader className="border-b border-border bg-muted/30 px-4 py-4 sm:px-6">
@@ -876,53 +742,6 @@ export default function Settings() {
           </div>
         </CardContent>
       </SurfaceCard>
-
-      {/* ==================== QUICK LINKS: LEAVE & REIMBURSEMENT ==================== */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <SurfaceCard className="flex flex-col justify-between p-4 sm:p-5">
-          <div className="space-y-1">
-            <h3 className="flex items-center gap-2 text-base font-semibold text-foreground">
-              <FileText className="h-4 w-4 text-primary" />
-              Leave Management
-            </h3>
-            <p className="text-sm text-muted-foreground">
-              View your leave balance and apply for time off.
-            </p>
-          </div>
-          <div className="pt-4">
-            <Button
-              className="min-h-[44px] w-full cursor-pointer gap-2 sm:min-h-[36px] sm:w-auto"
-              onClick={() => navigate("/dashboard/leaves")}
-              variant="secondary"
-            >
-              <FileText className="h-4 w-4" />
-              Apply leave
-            </Button>
-          </div>
-        </SurfaceCard>
-
-        <SurfaceCard className="flex flex-col justify-between p-4 sm:p-5">
-          <div className="space-y-1">
-            <h3 className="flex items-center gap-2 text-base font-semibold text-foreground">
-              <Receipt className="h-4 w-4 text-primary" />
-              Reimbursement
-            </h3>
-            <p className="text-sm text-muted-foreground">
-              Submit claims for company-related expenses paid out of pocket.
-            </p>
-          </div>
-          <div className="pt-4">
-            <Button
-              className="min-h-[44px] w-full cursor-pointer gap-2 sm:min-h-[36px] sm:w-auto"
-              onClick={() => navigate("/dashboard/claim-reimbursement")}
-              variant="secondary"
-            >
-              <Receipt className="h-4 w-4" />
-              File a Claim
-            </Button>
-          </div>
-        </SurfaceCard>
-      </div>
 
       {/* ==================== NOTIFICATION PREFERENCES ==================== */}
       <div id="notifications" className="scroll-mt-6">

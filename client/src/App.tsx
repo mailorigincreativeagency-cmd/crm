@@ -9,42 +9,21 @@ import MyTasksLoader from "./components/loaders/MyTasksLoader";
 import KanbanBoardLoader from "./components/loaders/KanbanBoardLoader";
 import CalendarLoader from "./components/loaders/CalendarLoader";
 import AnalyticsLoader from "./components/loaders/AnalyticsLoader";
-import HRDashboardLoader from "./components/loaders/HRDashboardLoader";
-import AttendanceLoader from "./components/loaders/AttendanceLoader";
-import LeaveManagementLoader from "./components/loaders/LeaveManagementLoader";
-import HRCalendarLoader from "./components/loaders/HRCalendarLoader";
 import EmailCenterLoader from "./components/loaders/EmailCenterLoader";
 import TeamsLoader from "./components/loaders/TeamsLoader";
 import UserManagementLoader from "./components/loaders/UserManagementLoader";
-import WorkspaceLoader from "./components/loaders/WorkspaceLoader";
 import ActivityLogLoader from "./components/loaders/ActivityLogLoader";
 import ProtectedRoute from "./components/security/ProtectedRoute";
 import { RoleManagementPage } from "./components/dashboard/role_management/RoleManagementPage";
 import SettingsLoader from "./components/loaders/SettingsLoader";
 import PublicRoute from "./components/security/PublicRoute";
-import ClaimReimbursementLoader from "./components/loaders/ClaimReimbursementLoader";
 
 // =========================================
 // Lazy Loaded Page Components
 // =========================================
 
-// Public Marketing & Auth Pages
-const LandingPage = lazy(() => import("./components/landingpage/LandingPage"));
-const FeaturesPage = lazy(
-  () => import("./components/landingpage/FeaturesPage"),
-);
-const FeatureDetailPage = lazy(
-  () => import("./components/landingpage/FeatureDetailPage"),
-);
-const PricingPage = lazy(() => import("./components/landingpage/PricingPage"));
-const DemoPage = lazy(() => import("./components/landingpage/DemoPage"));
-const SecurityPage = lazy(
-  () => import("./components/landingpage/SecurityPage"),
-);
-const PrivacyPage = lazy(() => import("./components/landingpage/PrivacyPage"));
-const TermsPage = lazy(() => import("./components/landingpage/TermsPage"));
-
-const SigninPage = lazy(() => import("./components/landingpage/SigninPage"));
+// Public Auth Pages
+const SigninPage = lazy(() => import("./pages/SigninPage"));
 const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
@@ -72,55 +51,20 @@ const AnalyticsReport = lazy(
 const Notifications = lazy(
   () => import("./components/dashboard/notifications/Notification"),
 );
-const AnnouncementsPage = lazy(
-  () => import("./components/dashboard/announcements/AnnouncementsPage"),
-);
-const AnnouncementDetailPage = lazy(
-  () => import("./components/dashboard/announcements/AnnouncementDetailPage"),
-);
 const EmailOutboxPage = lazy(
   () => import("./components/dashboard/admin/EmailOutboxPage"),
-);
-
-// HR Management Section
-const HRDashboard = lazy(
-  () => import("./components/dashboard/hr_dashboard/HRDashboard"),
-);
-const Attendance = lazy(
-  () => import("./components/dashboard/attendance/Attendance"),
-);
-const LeaveManagement = lazy(
-  () => import("./components/dashboard/leave_management/Leave_Management"),
-);
-const HRCalendar = lazy(
-  () => import("./components/dashboard/hr_calender/HRCalendar"),
 );
 const EmailCenter = lazy(
   () => import("./components/dashboard/email_center/Email_Center"),
 );
 const Teams = lazy(() => import("./components/dashboard/teams/Teams"));
 
-const LeavePage = lazy(
-  () => import("./components/dashboard/leave_management/LeavePage"),
-);
-
 // Admin Section
 const UserManagementPage = lazy(
   () => import("./components/dashboard/user_management/User_Management"),
 );
-const WorkspaceSpacesPage = lazy(
-  () => import("./components/dashboard/workspaces/Workspaces"),
-);
-
 const ActivityLogsPage = lazy(
   () => import("./components/dashboard/activity_logs/ActivityLogsPage"),
-);
-
-const ClaimReimbursement = lazy(
-  () => import("./components/dashboard/reimbursement/ClaimReimbursement"),
-);
-const ReimbursementManagement = lazy(
-  () => import("./components/dashboard/reimbursement/ReimbursementManagement"),
 );
 
 // Settings & 404
@@ -138,70 +82,7 @@ export default function App() {
       {/* Public Routes (No Auth Required)          */}
       {/* ========================================= */}
       <Route element={<PublicRoute />}>
-        <Route
-          path="/"
-          element={
-            <Suspense fallback={<Loading />}>
-              <LandingPage />
-            </Suspense>
-          }
-        />
-        <Route
-          path="/features"
-          element={
-            <Suspense fallback={<Loading />}>
-              <FeaturesPage />
-            </Suspense>
-          }
-        />
-        <Route
-          path="/features/:slug"
-          element={
-            <Suspense fallback={<Loading />}>
-              <FeatureDetailPage />
-            </Suspense>
-          }
-        />
-        <Route
-          path="/pricing"
-          element={
-            <Suspense fallback={<Loading />}>
-              <PricingPage />
-            </Suspense>
-          }
-        />
-        <Route
-          path="/demo"
-          element={
-            <Suspense fallback={<Loading />}>
-              <DemoPage />
-            </Suspense>
-          }
-        />
-        <Route
-          path="/security"
-          element={
-            <Suspense fallback={<Loading />}>
-              <SecurityPage />
-            </Suspense>
-          }
-        />
-        <Route
-          path="/privacy"
-          element={
-            <Suspense fallback={<Loading />}>
-              <PrivacyPage />
-            </Suspense>
-          }
-        />
-        <Route
-          path="/terms"
-          element={
-            <Suspense fallback={<Loading />}>
-              <TermsPage />
-            </Suspense>
-          }
-        />
+        <Route path="/" element={<Navigate to="/signin" replace />} />
         <Route
           path="/signin"
           element={
@@ -210,10 +91,7 @@ export default function App() {
             </Suspense>
           }
         />
-        <Route
-          path="/signup"
-          element={<Navigate to="/signin" replace />}
-        />
+        <Route path="/signup" element={<Navigate to="/signin" replace />} />
         <Route
           path="/verify-email"
           element={
@@ -244,7 +122,7 @@ export default function App() {
       {/* Protected Dashboard Routes               */}
       {/* ========================================= */}
       <Route element={<ProtectedRoute />}>
-        {/* OAuth 2.1 consent screen for MCP AI app connections */}
+        {/* OAuth 2.1 consent screen for MCP AI app connections (MCP stays disabled) */}
         <Route
           path="/oauth/consent"
           element={
@@ -262,7 +140,7 @@ export default function App() {
             </Suspense>
           }
         >
-          {/* Overview - All logged-in users */}
+          {/* Overview */}
           <Route
             element={<ProtectedRoute requiredPermission="dashboard_access" />}
           >
@@ -276,9 +154,7 @@ export default function App() {
             />
           </Route>
 
-          {/* ========================================= */}
-          {/* Application Section                      */}
-          {/* ========================================= */}
+          {/* Application Section */}
           <Route element={<ProtectedRoute requiredPermission="my_tasks" />}>
             <Route
               path="tasks"
@@ -312,7 +188,6 @@ export default function App() {
             />
           </Route>
 
-          {/* Analytics - Specific permission required */}
           <Route element={<ProtectedRoute requiredPermission="analytics" />}>
             <Route
               path="analytics"
@@ -324,7 +199,6 @@ export default function App() {
             />
           </Route>
 
-          {/* Notifications - All logged-in users */}
           <Route
             path="notifications"
             element={
@@ -333,78 +207,6 @@ export default function App() {
               </Suspense>
             }
           />
-
-          {/* Read-only announcement view - any targeted active workspace member or HR/Admin */}
-          <Route
-            path="announcements/:id"
-            element={
-              <Suspense fallback={<Loading />}>
-                <AnnouncementDetailPage />
-              </Suspense>
-            }
-          />
-
-          {/* Announcements Manager - Admin & HR via hr_dashboard permission */}
-          <Route element={<ProtectedRoute requiredPermission="hr_dashboard" />}>
-            <Route
-              path="announcements"
-              element={
-                <Suspense fallback={<Loading />}>
-                  <AnnouncementsPage />
-                </Suspense>
-              }
-            />
-          </Route>
-
-          {/* ========================================= */}
-          {/* HR Management Section                    */}
-          {/* ✅ requireAll={false} - Only needs ONE HR permission */}
-          {/* ========================================= */}
-          <Route element={<ProtectedRoute requiredPermission="hr_dashboard" />}>
-            <Route
-              path="hr-dashboard"
-              element={
-                <Suspense fallback={<HRDashboardLoader />}>
-                  <HRDashboard />
-                </Suspense>
-              }
-            />
-          </Route>
-
-          <Route element={<ProtectedRoute requiredPermission="attendance" />}>
-            <Route
-              path="attendance-management"
-              element={
-                <Suspense fallback={<AttendanceLoader />}>
-                  <Attendance />
-                </Suspense>
-              }
-            />
-          </Route>
-
-          <Route
-            element={<ProtectedRoute requiredPermission="leave_management" />}
-          >
-            <Route
-              path="leave-management"
-              element={
-                <Suspense fallback={<LeaveManagementLoader />}>
-                  <LeaveManagement />
-                </Suspense>
-              }
-            />
-          </Route>
-
-          <Route element={<ProtectedRoute requiredPermission="hr_calendar" />}>
-            <Route
-              path="hr-calendar"
-              element={
-                <Suspense fallback={<HRCalendarLoader />}>
-                  <HRCalendar />
-                </Suspense>
-              }
-            />
-          </Route>
 
           <Route element={<ProtectedRoute requiredPermission="email_center" />}>
             <Route
@@ -417,7 +219,6 @@ export default function App() {
             />
           </Route>
 
-          {/* Teams - Separate from HR (Admin, HR, Manager) */}
           <Route
             element={<ProtectedRoute requiredPermission="team_management" />}
           >
@@ -431,21 +232,7 @@ export default function App() {
             />
           </Route>
 
-          {/* ========================================= */}
-          {/* Admin Section                             */}
-          {/* ✅ requireAll={false} - Only needs ONE admin permission */}
-          {/* ========================================= */}
-          <Route element={<ProtectedRoute requiredPermission="workspaces" />}>
-            <Route
-              path="workspaces"
-              element={
-                <Suspense fallback={<WorkspaceLoader />}>
-                  <WorkspaceSpacesPage />
-                </Suspense>
-              }
-            />
-          </Route>
-
+          {/* Admin Section */}
           <Route
             element={<ProtectedRoute requiredPermission="user_management" />}
           >
@@ -467,21 +254,6 @@ export default function App() {
               element={
                 <Suspense fallback={<UserManagementLoader />}>
                   <RoleManagementPage />
-                </Suspense>
-              }
-            />
-          </Route>
-
-          <Route
-            element={
-              <ProtectedRoute requiredPermission="reimbursment_management" />
-            }
-          >
-            <Route
-              path="reimbursment-management"
-              element={
-                <Suspense fallback={<UserManagementLoader />}>
-                  <ReimbursementManagement />
                 </Suspense>
               }
             />
@@ -513,30 +285,12 @@ export default function App() {
             />
           </Route>
 
-          {/* Settings - All logged-in users */}
+          {/* Settings */}
           <Route
             path="settings"
             element={
               <Suspense fallback={<SettingsLoader />}>
                 <Settings />
-              </Suspense>
-            }
-          />
-
-          <Route
-            path="leaves"
-            element={
-              <Suspense fallback={<Loading />}>
-                <LeavePage />
-              </Suspense>
-            }
-          />
-
-          <Route
-            path="claim-reimbursement"
-            element={
-              <Suspense fallback={<ClaimReimbursementLoader />}>
-                <ClaimReimbursement />
               </Suspense>
             }
           />
@@ -553,9 +307,7 @@ export default function App() {
         </Route>
       </Route>
 
-      {/* ========================================= */}
-      {/* Global 404                                */}
-      {/* ========================================= */}
+      {/* Global 404 */}
       <Route
         path="*"
         element={

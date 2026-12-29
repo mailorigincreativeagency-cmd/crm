@@ -300,8 +300,7 @@ export default function OAuthConsentPage() {
                   <li className="flex items-start gap-2">
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <span>
-                      View your private calendar events, work schedule, holidays,
-                      own leaves, and leave balances
+                      View your private calendar events and work schedule
                     </span>
                   </li>
                   {selectedWs?.allowTaskComments ? (
@@ -320,9 +319,8 @@ export default function OAuthConsentPage() {
                   <li className="flex items-start gap-2 text-muted-foreground">
                     <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>
-                      Cannot delete records, approve leaves, process payments,
-                      change users/roles, punch in/out, download attachments, or
-                      read activity logs & notifications
+                      Cannot delete records, change users/roles, download
+                      attachments, or read activity logs &amp; notifications
                     </span>
                   </li>
                 </ul>

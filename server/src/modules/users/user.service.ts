@@ -7,8 +7,6 @@ import {
   rolePermissions,
   userPermissions,
   activityLogs,
-  attendance,
-  leaves,
   tasks,
   emailTemplates,
   workspaces,
@@ -827,22 +825,6 @@ export class UserService {
         and(
           eq(activityLogs.userId, userId),
           eq(activityLogs.workspaceId, workspaceId),
-        ),
-      );
-    await db
-      .delete(attendance)
-      .where(
-        and(
-          eq(attendance.userId, userId),
-          eq(attendance.workspaceId, workspaceId),
-        ),
-      );
-    await db
-      .delete(leaves)
-      .where(
-        and(
-          eq(leaves.userId, userId),
-          eq(leaves.workspaceId, workspaceId),
         ),
       );
 

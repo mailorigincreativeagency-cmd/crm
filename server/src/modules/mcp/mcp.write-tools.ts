@@ -2,11 +2,10 @@ import { z } from "zod";
 import { and, eq, gte, isNull } from "drizzle-orm";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { db } from "../../db/drizzle";
-import { leaves, taskComments, tasks, userEvents } from "../../db/schema";
+import { taskComments, tasks, userEvents } from "../../db/schema";
 import { TaskService } from "../tasks/task.service";
 import { parseCommentMentions } from "../tasks/comment-mentions";
 import { UserEventService } from "../events/user-event.service";
-import { LeaveService } from "../leaves/leave.service";
 import { mcpSettingsService } from "./mcp.settings.service";
 import {
   checkMcpWriteDailyCap,
@@ -24,7 +23,6 @@ import type { TaskAccessActor } from "../tasks/task.access";
 
 const taskService = new TaskService();
 const userEventService = new UserEventService();
-const leaveService = new LeaveService();
 
 const CREATE_ANNOTATIONS = {
   readOnlyHint: false,
@@ -758,104 +756,6 @@ export function registerStage2WriteTools(
               startTime: created.startTime ?? null,
               endTime: created.endTime ?? null,
               ...(res.warning ? { warning: res.warning } : {}),
-            },
-          };
-        },
-      });
-    },
-  );
-
-  // 6. apply_leave
-  server.registerTool(
-    "apply_leave",
-    {
-      title: "Apply for Leave",
-      description:
-        "Submit a leave request for the signed-in user. Use list_leave_types first to get the exact leaveTypeId.",
-      inputSchema: {
-        leaveTypeId: z.string().min(1).max(36),
-        startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-        endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-        reason: z.string().min(1).max(1000),
-        idempotencyKey: z.string().max(128).optional(),
-      },
-      annotations: CREATE_ANNOTATIONS,
-    },
-    async (args: {
-      leaveTypeId: string;
-      startDate: string;
-      endDate: string;
-      reason: string;
-      idempotencyKey?: string;
-    }) => {
-      const cleanReason = args.reason.trim();
-      const input = {
-        userId: principal.userId,
-        leaveTypeId: args.leaveTypeId,
-        startDate: args.startDate,
-        endDate: args.endDate,
-        reason: cleanReason,
-      };
-      return runAuditedWrite({
-        principal,
-        toolName: "apply_leave",
-        ipAddress,
-        explicitKey: args.idempotencyKey,
-        canonicalArgs: {
-          leaveTypeId: args.leaveTypeId,
-          startDate: args.startDate,
-          endDate: args.endDate,
-          reason: cleanReason,
-        },
-        safeToAutoRetryIfStuck: false,
-        changedFields: ["leaveTypeId", "startDate", "endDate", "reason"],
-        checkAlreadySaved: async (attemptStartedAt) => {
-          const [found] = await db
-            .select({
-              id: leaves.id,
-              startDate: leaves.startDate,
-              endDate: leaves.endDate,
-              status: leaves.status,
-            })
-            .from(leaves)
-            .where(
-              and(
-                eq(leaves.workspaceId, principal.workspaceId),
-                eq(leaves.userId, principal.userId),
-                eq(leaves.leaveTypeId, args.leaveTypeId),
-                eq(leaves.startDate, args.startDate),
-                eq(leaves.endDate, args.endDate),
-                gte(leaves.createdAt, attemptStartedAt),
-              ),
-            )
-            .limit(1);
-          if (!found) return null;
-          return {
-            entityType: "leave",
-            entityId: found.id,
-            data: {
-              id: found.id,
-              startDate: found.startDate,
-              endDate: found.endDate,
-              status: found.status,
-            },
-          };
-        },
-        execute: async () => {
-          const res: any = await leaveService.createLeave(
-            input,
-            principal.workspaceId,
-            ipAddress || "mcp",
-          );
-          const leaveId = String(res?.leaveId || res?.id || res?.data?.id || "");
-          return {
-            entityType: "leave",
-            entityId: leaveId,
-            data: {
-              id: leaveId,
-              startDate: args.startDate,
-              endDate: args.endDate,
-              status: "PENDING",
             },
           };
         },

@@ -172,42 +172,8 @@ export default function Calendar() {
 
   // Fetch attendance for a month (safe string split, zero UTC off-by-one shift)
   const fetchAttendanceForMonth = useCallback(
-    async (month: number, year: number) => {
-      try {
-        const response = await apiClient.get(
-          `/attendance/calendar-monthly?month=${month}&year=${year}`,
-        );
-
-        if (
-          response.data.success &&
-          response.data.data &&
-          response.data.data.length > 0
-        ) {
-          const newDays: AttendanceDay[] = response.data.data.map(
-            (record: any) => ({
-              date: isoDateToDDMMYYYY(record.date),
-              status: record.status,
-            }),
-          );
-
-          setAttendanceDays((prev: AttendanceDay[]) => {
-            const merged = [...prev];
-            newDays.forEach((newDay: AttendanceDay) => {
-              const existingIndex = merged.findIndex(
-                (d: AttendanceDay) => d.date === newDay.date,
-              );
-              if (existingIndex >= 0) {
-                merged[existingIndex] = newDay;
-              } else {
-                merged.push(newDay);
-              }
-            });
-            return merged;
-          });
-        }
-      } catch (error) {
-        console.error("Failed to fetch attendance for month:", error);
-      }
+    async (_month: number, _year: number) => {
+      // Attendance removed in Origin CRM
     },
     [],
   );
@@ -230,36 +196,11 @@ export default function Calendar() {
           params: { start: r.start, end: r.end },
         });
         if (response.data.success) {
-          const {
-            tasks,
-            leaves,
-            attendance,
-            canSeeLeaveCards: showCards,
-          } = response.data.data;
+          const { tasks } = response.data.data;
           setTasks(tasks || []);
-          setLeaveEvents(leaves || []);
-          setCanSeeLeaveCards(showCards || false);
-
-          if (attendance && Array.isArray(attendance) && attendance.length > 0) {
-            const days: AttendanceDay[] = attendance.map((record: any) => ({
-              date: isoDateToDDMMYYYY(record.date),
-              status: record.status,
-            }));
-            setAttendanceDays((prev: AttendanceDay[]) => {
-              const merged = [...prev];
-              days.forEach((newDay: AttendanceDay) => {
-                const existingIndex = merged.findIndex(
-                  (d: AttendanceDay) => d.date === newDay.date,
-                );
-                if (existingIndex >= 0) {
-                  merged[existingIndex] = newDay;
-                } else {
-                  merged.push(newDay);
-                }
-              });
-              return merged;
-            });
-          }
+          setLeaveEvents([]);
+          setCanSeeLeaveCards(false);
+          setAttendanceDays([]);
         }
       } catch (error) {
         console.error("Failed to fetch calendar events:", error);

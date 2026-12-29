@@ -9,9 +9,6 @@ export default function DashboardLayout() {
 
   const getPageTitle = (pathname: string) => {
     const cleanPath = pathname.replace(/\/+$/, "") || "/";
-    if (/^\/dashboard\/announcements\/[^/]+$/.test(cleanPath)) {
-      return "Announcement";
-    }
     if (cleanPath === "/dashboard") {
       return "Overview";
     }

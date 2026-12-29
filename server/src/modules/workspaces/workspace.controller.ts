@@ -114,83 +114,28 @@ export class WorkspaceController {
   /**
    * DELETE /api/workspaces/:id
    */
-  async deleteWorkspace(req: Request, res: Response, next: NextFunction) {
-    try {
-      const id = req.params.id as string;
-      const userId = req.user!.id;
-            const ipAddress = getClientIp(req);
-
-      const result = await workspaceService.deleteWorkspace(
-        id,
-        userId,
-        ipAddress,
-      );
-
-      res.json({
-        success: true,
-        message: result.message,
-      });
-    } catch (error: any) {
-      next(error);
-    }
+  async deleteWorkspace(_req: Request, res: Response, _next: NextFunction) {
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: "WORKSPACE_DELETION_DISABLED",
+        message:
+          "Workspace deletion is disabled. Origin CRM uses a single agency workspace.",
+      },
+    });
   }
 
   /**
-   * POST /api/workspaces/:id/switch
+   * POST /api/workspaces/:id/switch (disabled in single-workspace mode)
    */
-  async switchWorkspace(req: Request, res: Response, next: NextFunction) {
-    try {
-      const id = req.params.id as string;
-      const userId = req.user!.id;
-
-      const workspace = await workspaceService.getWorkspaceById(id);
-
-      const [member] = await db
-        .select()
-        .from(workspaceMembers)
-        .where(
-          and(
-            eq(workspaceMembers.userId, userId),
-            eq(workspaceMembers.workspaceId, id),
-          ),
-        )
-        .limit(1);
-
-      if (!member) {
-        return res.status(403).json({
-          success: false,
-          error: "You are not a member of this workspace",
-        });
-      }
-
-      // ✅ Get user's permissions for THIS workspace
-      const userWithPerms = await authService.getUserWithPermissions(
-        userId,
-        id,
-      );
-
-      // Generate new token with correct permissions
-      const tokens = generateTokens({
-        userId: userId,
-        email: req.user!.email,
-        workspaceId: workspace.id,
-        roleId: member.roleId,
-      });
-
-      res.json({
-        success: true,
-        message: `Switched to "${workspace.name}"`,
-        data: {
-          id: workspace.id,
-          name: workspace.name,
-          accessToken: tokens.accessToken,
-          permissions: userWithPerms.permissions, // ✅ Include fresh permissions
-          role: userWithPerms.role, // ✅ Include role name
-          roleId: member.roleId,
-        },
-      });
-    } catch (error: any) {
-      next(error);
-    }
+  async switchWorkspace(_req: Request, res: Response, _next: NextFunction) {
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: "WORKSPACE_SWITCH_DISABLED",
+        message:
+          "Workspace switching is disabled. Origin CRM uses a single agency workspace.",
+      },
+    });
   }
 }

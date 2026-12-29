@@ -1,4 +1,4 @@
-// components/dashboard/calendar/TaskFlowCalender.tsx
+// Check for unused Attendance/Leave/HR imports in TaskFlowCalender later
 import { useState, useRef, useCallback, useMemo, useEffect } from "react";
 import { useTheme } from "next-themes";
 import FullCalendar from "@fullcalendar/react";
@@ -29,7 +29,7 @@ import type {
 import type { DateClickArg } from "@fullcalendar/interaction";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { Badge } from "@/components/ui/badge";
-import { EventDetailDialog } from "../hr_calender/EventDetailDialog";
+import { EventDetailDialog } from "./EventDetailDialog";
 import { PageHeader, SurfaceCard } from "../shared";
 
 function formatHolidayDisplayDate(isoDate: string): string {

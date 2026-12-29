@@ -3,9 +3,9 @@
  *
  * Usage (server Cron Jobs):
  *   /home/<user>/nodevenv/<app-dir>/24/bin/node /home/<user>/<app-dir>/scripts/cron-runner.js --job=email_worker
- *   /home/<user>/nodevenv/<app-dir>/24/bin/node /home/<user>/<app-dir>/scripts/cron-runner.js --job=announcements_worker
- *   /home/<user>/nodevenv/<app-dir>/24/bin/node /home/<user>/<app-dir>/scripts/cron-runner.js --job=missed_punch_in_reminders
  *   /home/<user>/nodevenv/<app-dir>/24/bin/node /home/<user>/<app-dir>/scripts/cron-runner.js --job=event_reminders
+ *   /home/<user>/nodevenv/<app-dir>/24/bin/node /home/<user>/<app-dir>/scripts/cron-runner.js --job=task_reminders
+ *   /home/<user>/nodevenv/<app-dir>/24/bin/node /home/<user>/<app-dir>/scripts/cron-runner.js --job=daily_digest
  *   /home/<user>/nodevenv/<app-dir>/24/bin/node /home/<user>/<app-dir>/scripts/cron-runner.js --job=self_test
  *   /home/<user>/nodevenv/<app-dir>/24/bin/node /home/<user>/<app-dir>/scripts/cron-runner.js --job=cleanup
  */
@@ -66,13 +66,12 @@ async function main() {
     if (
       job !== "task_reminders" &&
       job !== "daily_digest" &&
-      job !== "missed_punch_in_reminders" &&
       job !== "event_reminders"
     ) {
       writeCronLog(
         job,
         "error",
-        "Simulated time flags are only allowed for task_reminders, daily_digest, missed_punch_in_reminders, and event_reminders",
+        "Simulated time flags are only allowed for task_reminders, daily_digest, and event_reminders",
       );
       process.exitCode = 1;
       return;
@@ -102,12 +101,6 @@ async function main() {
   );
   const { notificationService } = await import(
     "../modules/notifications/notification.service"
-  );
-  const { announcementService } = await import(
-    "../modules/announcements/announcement.service"
-  );
-  const { missedPunchInService } = await import(
-    "../modules/attendance/missed-punch-in.service"
   );
   const { userEventService } = await import(
     "../modules/events/user-event.service"
@@ -208,29 +201,6 @@ async function main() {
       return;
     }
 
-    if (job === "missed_punch_in_reminders") {
-      const result = await missedPunchInService.runMissedPunchInReminders({
-        ...(simulatedNow ? { now: simulatedNow } : {}),
-        ...(ignoreWindowFlag ? { ignoreWindow: true } : {}),
-      });
-      const durationMs = Date.now() - startedAt;
-      if (result.locked) {
-        writeCronLog(job, "skip", `lock_busy duration_ms=${durationMs}`);
-        return;
-      }
-      const simTag = simulatedNow
-        ? ` simulated_now=${simulatedNow.toISOString()}`
-        : ignoreWindowFlag
-          ? " ignore_window=true"
-          : "";
-      writeCronLog(
-        job,
-        "ok",
-        `ws=${result.workspacesChecked} eligible=${result.eligible} created=${result.inAppCreated} emails_queued=${result.emailsQueued} dupes=${result.skippedDuplicates} skip_disabled=${result.skippedDisabled} skip_window=${result.skippedWindow} skip_off=${result.skippedWeeklyOff} skip_holiday=${result.skippedHoliday}${simTag} duration_ms=${durationMs}`,
-      );
-      return;
-    }
-
     if (job === "event_reminders") {
       const result = await userEventService.runEventReminders({
         ...(simulatedNow ? { now: simulatedNow } : {}),
@@ -247,27 +217,6 @@ async function main() {
         job,
         "ok",
         `checked=${result.checked} sent=${result.sent} created=${result.inAppCreated} emails_queued=${result.emailsQueued}${simTag} duration_ms=${durationMs}`,
-      );
-      return;
-    }
-
-    if (job === "announcements_worker") {
-      const maxPerRun = args["max-per-run"]
-        ? Math.max(1, parseInt(args["max-per-run"], 10) || 10)
-        : 10;
-      const result = await announcementService.processDueAnnouncements({ maxPerRun });
-      const durationMs = Date.now() - startedAt;
-
-      if (result.locked) {
-        writeCronLog(job, "skip", `lock_busy duration_ms=${durationMs}`);
-        return;
-      }
-
-      const level = result.failed > 0 ? "warn" : "ok";
-      writeCronLog(
-        job,
-        level,
-        `claimed=${result.claimed} sent=${result.sent} retried_stuck=${result.retriedStuck} failed=${result.failed} duration_ms=${durationMs}`,
       );
       return;
     }
@@ -296,7 +245,7 @@ async function main() {
     writeCronLog(
       job,
       "error",
-      `Unknown job "${job}". Valid jobs: email_worker, announcements_worker, missed_punch_in_reminders, event_reminders, task_reminders, daily_digest, self_test, cleanup`,
+      `Unknown job "${job}". Valid jobs: email_worker, event_reminders, task_reminders, daily_digest, self_test, cleanup`,
     );
     process.exitCode = 1;
   } catch (err: any) {

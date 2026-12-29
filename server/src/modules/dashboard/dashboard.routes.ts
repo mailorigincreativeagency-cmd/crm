@@ -18,7 +18,6 @@ router.get("/live-activity", dashboardController.getLiveActivity);
 router.get("/my-day", dashboardController.getMyDay);
 router.get("/summary", dashboardController.getSummary);
 router.get("/team-status", dashboardController.getTeamStatus);
-router.get("/pending-approvals", dashboardController.getPendingApprovals);
 router.get("/upcoming-highlights", dashboardController.getUpcomingHighlights);
 
 

@@ -10,12 +10,6 @@ import {
   taskAssignees,
   userEvents,
   userEventInvitees,
-  attendance,
-  attendanceSettings,
-  workspaceHolidays,
-  leaves,
-  leaveTypes,
-  reimbursements,
   notifications,
 } from "../../db/schema";
 import {
@@ -42,7 +36,10 @@ import {
   getUTCFromLocal,
 } from "../../utils/timezone";
 import { AppError } from "../../utils/AppError";
-import { parseWeeklyOffDays } from "../attendance/attendance-settings.service";
+import {
+  DEFAULT_WEEKLY_OFF_DAYS,
+  parseWeeklyOffDays,
+} from "../../utils/dateSchedule";
 import {
   batchCanActorViewTasks,
   buildTaskVisibilityConditions,
@@ -1365,7 +1362,7 @@ export class DashboardService {
     };
     const visibility = buildTaskVisibilityConditions(actor);
 
-    const [scopedTasks, [visibleOverdueRow], myAttendanceRows] = await Promise.all([
+    const [scopedTasks, [visibleOverdueRow]] = await Promise.all([
       db
         .select({
           id: tasks.id,
@@ -1389,20 +1386,6 @@ export class DashboardService {
             ne(tasks.status, "CANCELLED"),
             isNotNull(tasks.dueDate),
             lt(tasks.dueDate, startOfTodayUtc),
-          ),
-        ),
-      db
-        .select({
-          date: attendance.date,
-          totalMinutes: attendance.totalMinutes,
-        })
-        .from(attendance)
-        .where(
-          and(
-            eq(attendance.workspaceId, workspaceId),
-            eq(attendance.userId, userId),
-            gte(attendance.date, startDateIso),
-            lte(attendance.date, todayStr),
           ),
         ),
     ]);
@@ -1600,23 +1583,9 @@ export class DashboardService {
       dueTodaySparkline.push({ label: formatShortIsoLabel(iso), value: dueOnIso });
     }
 
-    // Hours logged (always the authenticated user's own attendance)
-    const minutesByDate = new Map<string, number>();
-    let totalMinutes = 0;
-    for (const row of myAttendanceRows) {
-      const mins = Number(row.totalMinutes || 0);
-      totalMinutes += mins;
-      minutesByDate.set(row.date, (minutesByDate.get(row.date) || 0) + mins);
-    }
-    const hoursLogged = Math.round((totalMinutes / 60) * 10) / 10;
+    // Attendance removed in Origin CRM; keep zeroed shape until CRM dashboard redesign
+    const hoursLogged = 0;
     const hoursSparkline: { label: string; value: number }[] = [];
-    for (let i = Math.max(0, days - 8); i < days; i++) {
-      const iso = shiftIsoDate(startDateIso, i);
-      hoursSparkline.push({
-        label: formatShortIsoLabel(iso),
-        value: Math.round(((minutesByDate.get(iso) || 0) / 60) * 10) / 10,
-      });
-    }
 
     // Reuse exact workspace-TZ overdue definition via SQL aggregate / scoped rows
     let scopedOverdueCount = visibleOverdueTotal;
@@ -1755,26 +1724,9 @@ export class DashboardService {
     const todayStr = getWorkspaceDateString(timeZone, now);
     const plus3DaysStr = shiftIsoDate(todayStr, 3);
 
-    const [[settings], [todayHoliday]] = await Promise.all([
-      db
-        .select({ weeklyOffDays: attendanceSettings.weeklyOffDays })
-        .from(attendanceSettings)
-        .where(eq(attendanceSettings.workspaceId, workspaceId))
-        .limit(1),
-      db
-        .select({ name: workspaceHolidays.name })
-        .from(workspaceHolidays)
-        .where(
-          and(
-            eq(workspaceHolidays.workspaceId, workspaceId),
-            eq(workspaceHolidays.holidayDate, todayStr),
-          ),
-        )
-        .limit(1),
-    ]);
-    const weeklyOffDays = parseWeeklyOffDays(settings?.weeklyOffDays);
+    const weeklyOffDays = parseWeeklyOffDays(DEFAULT_WEEKLY_OFF_DAYS);
     const isWeeklyOff = weeklyOffDays.includes(weekdayOfIsoDate(todayStr));
-    const isHoliday = Boolean(todayHoliday);
+    const isHoliday = false;
 
     if (!userTeamId) {
       return {
@@ -1785,7 +1737,7 @@ export class DashboardService {
         todayIso: todayStr,
         isWeeklyOff,
         isHoliday,
-        holidayName: todayHoliday?.name || null,
+        holidayName: null,
         memberCount: 0,
         punchedInCount: 0,
         onLeave: [],
@@ -1846,79 +1798,9 @@ export class DashboardService {
         ),
     ]);
 
-    const memberIds = memberRows.map((m) => m.id);
-    const [leaveRows, attRows] = memberIds.length
-      ? await Promise.all([
-          db
-            .select({
-              userId: leaves.userId,
-              leaveTypeName: leaveTypes.name,
-              endDate: leaves.endDate,
-            })
-            .from(leaves)
-            .leftJoin(leaveTypes, eq(leaves.leaveTypeId, leaveTypes.id))
-            .where(
-              and(
-                eq(leaves.workspaceId, workspaceId),
-                inArray(leaves.userId, memberIds),
-                eq(leaves.status, "APPROVED"),
-                lte(leaves.startDate, todayStr),
-                gte(leaves.endDate, todayStr),
-              ),
-            ),
-          db
-            .select({
-              userId: attendance.userId,
-              status: attendance.status,
-              checkInTime: attendance.checkInTime,
-            })
-            .from(attendance)
-            .where(
-              and(
-                eq(attendance.workspaceId, workspaceId),
-                inArray(attendance.userId, memberIds),
-                eq(attendance.date, todayStr),
-              ),
-            ),
-        ])
-      : [[], []];
-
-    const leaveMap = new Map<string, { leaveType: string; endDate: string }>();
-    for (const lv of leaveRows) {
-      leaveMap.set(lv.userId, {
-        leaveType: lv.leaveTypeName || "Approved Leave",
-        endDate: lv.endDate,
-      });
-    }
-    const attMap = new Map<string, { status: string; checkInTime: Date | null }>();
-    for (const a of attRows) {
-      attMap.set(a.userId, { status: a.status, checkInTime: a.checkInTime });
-    }
-
     const onLeave: { id: string; name: string; avatar: string | null; reason: string }[] = [];
     const notPunchedIn: { id: string; name: string; avatar: string | null }[] = [];
-    let punchedInCount = 0;
-
-    for (const m of memberRows) {
-      const lv = leaveMap.get(m.id);
-      const att = attMap.get(m.id);
-      if (lv || att?.status === "ON_LEAVE") {
-        onLeave.push({
-          id: m.id,
-          name: m.name,
-          avatar: m.avatar || null,
-          reason: lv ? lv.leaveType : "On Leave",
-        });
-      } else if (att?.checkInTime) {
-        punchedInCount++;
-      } else {
-        notPunchedIn.push({
-          id: m.id,
-          name: m.name,
-          avatar: m.avatar || null,
-        });
-      }
-    }
+    const punchedInCount = 0;
 
     // Team Progress (top-level tasks in actor's team)
     const progress = {
@@ -2018,7 +1900,7 @@ export class DashboardService {
       todayIso: todayStr,
       isWeeklyOff,
       isHoliday,
-      holidayName: todayHoliday?.name || null,
+      holidayName: null,
       memberCount: memberRows.length,
       punchedInCount,
       onLeave,
@@ -2029,235 +1911,18 @@ export class DashboardService {
   }
 
   /**
-   * GET /api/dashboard/pending-approvals
-   * Gates leaves and reimbursements independently by their exact permissions.
-   */
-  async getPendingApprovals(workspaceId: string, userPermissions: string[]) {
-    const canLeaves = userPermissions.includes("leave_management");
-    const canApproveReimb =
-      userPermissions.includes("reimbursements.approve") ||
-      userPermissions.includes("reimbursements.reject");
-    const canPayReimb = userPermissions.includes("reimbursements.pay");
-    const canReimb = canApproveReimb || canPayReimb;
-
-    if (!canLeaves && !canReimb) {
-      throw new AppError(
-        "You do not have permission to view pending approvals.",
-        403,
-        "FORBIDDEN",
-      );
-    }
-
-    let leaveSummary: {
-      pendingCount: number;
-      items: {
-        id: string;
-        employeeName: string;
-        employeeAvatar: string | null;
-        leaveType: string;
-        startDate: string;
-        endDate: string;
-        createdAt: string;
-      }[];
-    } | null = null;
-
-    if (canLeaves) {
-      const [[leaveCnt], leaveItems] = await Promise.all([
-        db
-          .select({ count: count() })
-          .from(leaves)
-          .where(
-            and(eq(leaves.workspaceId, workspaceId), eq(leaves.status, "PENDING")),
-          ),
-        db
-          .select({
-            id: leaves.id,
-            employeeName: users.name,
-            employeeAvatar: users.avatar,
-            leaveType: leaveTypes.name,
-            startDate: leaves.startDate,
-            endDate: leaves.endDate,
-            createdAt: leaves.createdAt,
-          })
-          .from(leaves)
-          .innerJoin(users, eq(leaves.userId, users.id))
-          .leftJoin(leaveTypes, eq(leaves.leaveTypeId, leaveTypes.id))
-          .where(
-            and(eq(leaves.workspaceId, workspaceId), eq(leaves.status, "PENDING")),
-          )
-          .orderBy(desc(leaves.createdAt))
-          .limit(5),
-      ]);
-
-      leaveSummary = {
-        pendingCount: Number(leaveCnt?.count || 0),
-        items: leaveItems.map((l) => ({
-          id: l.id,
-          employeeName: l.employeeName || "Unknown",
-          employeeAvatar: l.employeeAvatar || null,
-          leaveType: l.leaveType || "Leave",
-          startDate: l.startDate,
-          endDate: l.endDate,
-          createdAt: l.createdAt.toISOString(),
-        })),
-      };
-    }
-
-    let reimbSummary: {
-      pendingCount: number;
-      awaitingPaymentCount: number;
-      totalActionable: number;
-      items: {
-        id: string;
-        claimNumber: string;
-        title: string;
-        employeeName: string;
-        employeeAvatar: string | null;
-        amount: number;
-        currency: string;
-        status: string;
-        submittedAt: string;
-      }[];
-    } | null = null;
-
-    if (canReimb) {
-      const allowedStatuses: Array<"PENDING" | "APPROVED"> = [];
-      if (canApproveReimb) allowedStatuses.push("PENDING");
-      if (canPayReimb) allowedStatuses.push("APPROVED");
-
-      const [pendingCntRes, payCntRes, reimbItems] = await Promise.all([
-        canApproveReimb
-          ? db
-              .select({ count: count() })
-              .from(reimbursements)
-              .where(
-                and(
-                  eq(reimbursements.workspaceId, workspaceId),
-                  eq(reimbursements.status, "PENDING"),
-                ),
-              )
-          : Promise.resolve([{ count: 0 }]),
-        canPayReimb
-          ? db
-              .select({ count: count() })
-              .from(reimbursements)
-              .where(
-                and(
-                  eq(reimbursements.workspaceId, workspaceId),
-                  eq(reimbursements.status, "APPROVED"),
-                ),
-              )
-          : Promise.resolve([{ count: 0 }]),
-        db
-          .select({
-            id: reimbursements.id,
-            claimNumber: reimbursements.claimNumber,
-            title: reimbursements.title,
-            employeeName: users.name,
-            employeeAvatar: users.avatar,
-            amount: reimbursements.amount,
-            currency: reimbursements.currency,
-            status: reimbursements.status,
-            submittedAt: reimbursements.submittedAt,
-          })
-          .from(reimbursements)
-          .innerJoin(users, eq(reimbursements.employeeId, users.id))
-          .where(
-            and(
-              eq(reimbursements.workspaceId, workspaceId),
-              inArray(reimbursements.status, allowedStatuses),
-            ),
-          )
-          .orderBy(desc(reimbursements.submittedAt))
-          .limit(5),
-      ]);
-
-      const pendingCount = Number(pendingCntRes[0]?.count || 0);
-      const awaitingPaymentCount = Number(payCntRes[0]?.count || 0);
-
-      reimbSummary = {
-        pendingCount,
-        awaitingPaymentCount,
-        totalActionable: pendingCount + awaitingPaymentCount,
-        items: reimbItems.map((r) => ({
-          id: r.id,
-          claimNumber: r.claimNumber,
-          title: r.title,
-          employeeName: r.employeeName || "Unknown",
-          employeeAvatar: r.employeeAvatar || null,
-          amount: Number(r.amount),
-          currency: r.currency || "INR",
-          status: r.status,
-          submittedAt: r.submittedAt.toISOString(),
-        })),
-      };
-    }
-
-    return {
-      leaves: leaveSummary,
-      reimbursements: reimbSummary,
-    };
-  }
-
-  /**
    * GET /api/dashboard/upcoming-highlights
-   * Returns upcoming workspace holidays, next weekly offs, and the caller's latest
-   * visible announcements (strictly scoped to notifications.recipientId = userId).
+   * Returns next weekly offs only (HR holidays and announcements removed in Origin CRM).
    */
   async getUpcomingHighlights(
     workspaceId: string,
-    userId: string,
+    _userId: string,
     now: Date = new Date(),
   ) {
     const timeZone = await getWorkspaceTimezone(workspaceId);
     const todayStr = getWorkspaceDateString(timeZone, now);
 
-    const [[settings], holidays, announcementNotifs] = await Promise.all([
-      db
-        .select({ weeklyOffDays: attendanceSettings.weeklyOffDays })
-        .from(attendanceSettings)
-        .where(eq(attendanceSettings.workspaceId, workspaceId))
-        .limit(1),
-      db
-        .select({
-          id: workspaceHolidays.id,
-          name: workspaceHolidays.name,
-          holidayDate: workspaceHolidays.holidayDate,
-        })
-        .from(workspaceHolidays)
-        .where(
-          and(
-            eq(workspaceHolidays.workspaceId, workspaceId),
-            gte(workspaceHolidays.holidayDate, todayStr),
-          ),
-        )
-        .orderBy(asc(workspaceHolidays.holidayDate))
-        .limit(5),
-      db
-        .select({
-          id: notifications.id,
-          type: notifications.type,
-          priority: notifications.priority,
-          title: notifications.title,
-          body: notifications.body,
-          entityId: notifications.entityId,
-          linkUrl: notifications.linkUrl,
-          readAt: notifications.readAt,
-          createdAt: notifications.createdAt,
-        })
-        .from(notifications)
-        .where(
-          and(
-            eq(notifications.workspaceId, workspaceId),
-            eq(notifications.recipientId, userId),
-            eq(notifications.category, "company"),
-          ),
-        )
-        .orderBy(desc(notifications.createdAt))
-        .limit(5),
-    ]);
-
-    const weeklyOffDays = parseWeeklyOffDays(settings?.weeklyOffDays);
+    const weeklyOffDays = parseWeeklyOffDays(DEFAULT_WEEKLY_OFF_DAYS);
     const weeklyOffSet = new Set(weeklyOffDays);
     const upcomingWeekOffs: { date: string; weekday: string; isToday: boolean }[] = [];
     if (weeklyOffSet.size > 0) {
@@ -2279,24 +1944,8 @@ export class DashboardService {
       todayIso: todayStr,
       weeklyOffDays,
       upcomingWeekOffs,
-      holidays: holidays.map((h) => ({
-        id: h.id,
-        name: h.name,
-        holidayDate: h.holidayDate,
-        formattedDate: formatWorkspaceDateDDMMYYYY(h.holidayDate) || h.holidayDate,
-        daysAway: diffDaysUtc(todayStr, h.holidayDate),
-      })),
-      announcements: announcementNotifs.map((n) => ({
-        id: n.id,
-        announcementId: n.entityId || null,
-        type: n.type,
-        priority: n.priority,
-        title: n.title,
-        body: n.body || "",
-        linkUrl: n.linkUrl || (n.entityId ? `/dashboard/announcements/${n.entityId}` : "/dashboard/notifications"),
-        isUnread: !n.readAt,
-        createdAt: n.createdAt.toISOString(),
-      })),
+      holidays: [],
+      announcements: [],
     };
   }
 }

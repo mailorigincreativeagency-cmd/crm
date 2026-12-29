@@ -393,7 +393,7 @@ export function NotificationBell() {
             <p className="mt-1 max-w-[240px] text-xs leading-5 text-muted-foreground">
               {tab === "unread"
                 ? "Switch to All to see earlier updates."
-                : "Task updates, mentions, HR alerts, and announcements will appear here."}
+                : "Task updates, mentions, and event reminders will appear here."}
             </p>
           </div>
         ) : (

@@ -152,20 +152,12 @@ export default function AnalyticsReport() {
         taskRes,
         performanceRes,
         workloadRes,
-        completionRes,
-        attendanceRes,
-        employeeDistRes,
-        leaveTrendsRes,
       ] = await Promise.all([
         apiClient.get(`/analytics/kpi?${filterParams}`),
         apiClient.get(`/analytics/charts?${filterParams}`),
         apiClient.get(`/analytics/tasks?${filterParams}`),
         apiClient.get(`/analytics/team?${filterParams}`),
         apiClient.get(`/analytics/team-workload?${filterParams}`),
-        apiClient.get(`/analytics/team-completion-rate?${filterParams}`),
-        apiClient.get(`/analytics/attendance-trend?${filterParams}`),
-        apiClient.get(`/analytics/employee-distribution`),
-        apiClient.get(`/analytics/leave-trends?${filterParams}`),
       ]);
 
       exporter.addReportHeader(
@@ -186,20 +178,6 @@ export default function AnalyticsReport() {
       }
       if (workloadRes.data.success) {
         exporter.addTeamWorkloadSection(workloadRes.data.data);
-      }
-      if (attendanceRes.data.success) {
-        exporter.addAttendanceSection(attendanceRes.data.data);
-      }
-      if (employeeDistRes.data.success) {
-        exporter.addEmployeeDistributionSection(employeeDistRes.data.data);
-      }
-      if (leaveTrendsRes.data.success) {
-        const leaveRes = leaveTrendsRes.data.data;
-        exporter.addLeaveTrendsSection(
-          leaveRes.data || [],
-          leaveRes.leaveTypeKeys || [],
-          leaveRes.leaveTypeLabels || {},
-        );
       }
 
       exporter.save();

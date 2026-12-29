@@ -28,9 +28,6 @@ import { SemanticChartTooltip } from "./chartHelpers";
 import TeamWorkloadChart from "./TeamWorkloadChart";
 import TeamCompletionRateChart from "./TeamCompletionRateChart";
 import PriorityTrendsChart from "./PriorityTrendsChart";
-import AttendanceTrendChart from "./AttendanceTrendChart";
-import EmployeeDistributionChart from "./EmployeeDistributionChart";
-import LeaveTrendsChart from "./LeaveTrendsChart";
 
 const STATUS_COLORS: Record<string, string> = {
   Done: "#10b981",
@@ -494,14 +491,8 @@ const OverviewCharts: React.FC<OverviewChartsProps> = ({
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6">
         <PriorityTrendsChart dateRange={dateRange} refreshKey={refreshKey} />
-        <AttendanceTrendChart dateRange={dateRange} refreshKey={refreshKey} />
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <EmployeeDistributionChart refreshKey={refreshKey} />
-        <LeaveTrendsChart dateRange={dateRange} refreshKey={refreshKey} />
       </div>
     </div>
   );

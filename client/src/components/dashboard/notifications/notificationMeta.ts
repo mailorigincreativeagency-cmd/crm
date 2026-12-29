@@ -46,17 +46,13 @@ export interface NotificationCounts {
   unread: number;
   mentions: number;
   tasks: number;
-  hr: number;
-  announcements: number;
 }
 
 export type NotificationFilterTab =
   | "all"
   | "unread"
   | "mentions"
-  | "tasks"
-  | "hr"
-  | "announcements";
+  | "tasks";
 
 export const NOTIFICATION_FILTER_TABS: Array<{
   key: NotificationFilterTab;
@@ -68,7 +64,7 @@ export const NOTIFICATION_FILTER_TABS: Array<{
     key: "all",
     label: "All",
     emptyTitle: "You're all caught up",
-    emptyDescription: "New task updates, mentions, HR alerts, and announcements will appear here.",
+    emptyDescription: "New task updates, mentions, and event reminders will appear here.",
   },
   {
     key: "unread",
@@ -87,18 +83,6 @@ export const NOTIFICATION_FILTER_TABS: Array<{
     label: "Tasks",
     emptyTitle: "No task notifications",
     emptyDescription: "Assignments, comments, attachments, and due reminders will appear here.",
-  },
-  {
-    key: "hr",
-    label: "HR",
-    emptyTitle: "No HR notifications",
-    emptyDescription: "Leave requests, reimbursement updates, and attendance reminders will appear here.",
-  },
-  {
-    key: "announcements",
-    label: "Announcements",
-    emptyTitle: "No announcements yet",
-    emptyDescription: "Company announcements, info roll-outs, and achievements will appear here.",
   },
 ];
 

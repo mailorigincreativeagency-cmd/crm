@@ -2,17 +2,7 @@
 import { db } from "../../db/drizzle";
 import {
   workspaces,
-  users,
-  roles,
-  activityLogs,
-  attendance,
-  leaves,
-  tasks,
-  teams,
   workspaceMembers,
-  userPermissions,
-  emailLogs,
-  attendanceSettings,
 } from "../../db/schema";
 import { eq, and, desc, count, sql } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
@@ -155,95 +145,14 @@ export class WorkspaceService {
    * Delete workspace (only owner can delete)
    */
   async deleteWorkspace(
-    workspaceId: string,
-    userId: string,
-    ipAddress?: string,
-  ) {
-    const [workspace] = await db
-      .select()
-      .from(workspaces)
-      .where(eq(workspaces.id, workspaceId))
-      .limit(1);
-
-    if (!workspace) throw new Error("Workspace not found");
-    if (workspace.ownerId !== userId)
-      throw new Error("Only the workspace owner can delete it");
-
-    await activityService.logActivity({
-      userId,
-      workspaceId,
-      action: "Delete",
-      actionTitle: `deleted workspace "${workspace.name}"`,
-      entityType: "workspace",
-      entityId: workspaceId,
-      details: { workspaceName: workspace.name },
-      ipAddress: ipAddress,
-    });
-
-    // 1. Delete attendance (references workspaceId)
-    await db.delete(attendance).where(eq(attendance.workspaceId, workspaceId));
-
-    // 2. Delete leaves (references workspaceId)
-    await db.delete(leaves).where(eq(leaves.workspaceId, workspaceId));
-
-    // 3. Delete activity logs (references workspaceId)
-    await db
-      .delete(activityLogs)
-      .where(eq(activityLogs.workspaceId, workspaceId));
-
-    // 4. Delete tasks (references workspaceId)
-    await db.delete(tasks).where(eq(tasks.workspaceId, workspaceId));
-
-    // 5. Delete email logs (references workspaceId)
-    await db.delete(emailLogs).where(eq(emailLogs.workspaceId, workspaceId));
-
-    // 6. Delete workspace members (references workspaceId)
-    // FIXED: Get user IDs that will be orphaned
-    const membersToDelete = await db
-      .select({ userId: workspaceMembers.userId })
-      .from(workspaceMembers)
-      .where(eq(workspaceMembers.workspaceId, workspaceId));
-
-    await db
-      .delete(workspaceMembers)
-      .where(eq(workspaceMembers.workspaceId, workspaceId));
-
-    // Immediate MCP access revocation for removed workspace members
-    for (const m of membersToDelete) {
-      await mcpOAuthService.revokeUserTokens(
-        m.userId,
-        workspaceId,
-        "workspace_deleted",
-      );
-    }
-
-    // 7. Delete user permission overrides for users in this workspace
-    const userIds = membersToDelete.map((m) => m.userId);
-    if (userIds.length > 0) {
-      // Only delete user_permissions for users who don't have other workspace memberships
-      for (const uid of userIds) {
-        const [otherMembership] = await db
-          .select()
-          .from(workspaceMembers)
-          .where(eq(workspaceMembers.userId, uid))
-          .limit(1);
-
-        if (!otherMembership) {
-          await db
-            .delete(userPermissions)
-            .where(eq(userPermissions.userId, uid));
-          // Delete user if no other workspace memberships
-          await db.delete(users).where(eq(users.id, uid));
-        }
-      }
-    }
-
-    // 8. Delete teams (references workspaceId)
-    await db.delete(teams).where(eq(teams.workspaceId, workspaceId));
-
-    // 9. Delete workspace
-    await db.delete(workspaces).where(eq(workspaces.id, workspaceId));
-
-    return { success: true, message: "Workspace deleted" };
+    _workspaceId: string,
+    _userId: string,
+    _ipAddress?: string,
+  ): Promise<never> {
+    throw new AppError(
+      "Workspace deletion is disabled. Origin CRM uses a single agency workspace.",
+      403,
+      "WORKSPACE_DELETION_DISABLED",
+    );
   }
 }

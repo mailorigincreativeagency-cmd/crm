@@ -14,13 +14,6 @@ const ALL_PERMISSIONS = [
   "kanban_board",
   "calendar",
 
-  // HR Module
-  "hr_dashboard",
-  "attendance",
-  "leave_management",
-  "leave_type_management",
-  "hr_calendar",
-
   // Communication
   "email_center",
 
@@ -30,21 +23,8 @@ const ALL_PERMISSIONS = [
   // Analytics
   "analytics",
 
-  // Reimbursements
-  "reimbursement_management",
-  "reimbursements.view",
-  "reimbursements.create",
-  "reimbursements.approve",
-  "reimbursements.reject",
-  "reimbursements.pay",
-  "reimbursements.expense_types.view",
-  "reimbursements.expense_types.create",
-  "reimbursements.expense_types.edit",
-  "reimbursements.expense_types.delete",
-
   // Admin (restricted)
   "user_management",
-  "workspaces",
   "role_management",
   "activity_logs",
 ];
@@ -60,32 +40,6 @@ const ROLE_DEFINITIONS: Array<{
     permissions: ALL_PERMISSIONS,
   },
   {
-    name: "HR",
-    description: "HR Manager with HR module access",
-    permissions: [
-      "dashboard_access",
-      "my_tasks",
-      "kanban_board",
-      "calendar",
-      "hr_dashboard",
-      "attendance",
-      "leave_management",
-      "leave_type_management",
-      "hr_calendar",
-      "email_center",
-      "team_management",
-      "reimbursement_management",
-      "reimbursements.view",
-      "reimbursements.create",
-      "reimbursements.expense_types.view",
-      "reimbursements.approve",
-      "reimbursements.reject",
-      "reimbursements.expense_types.create",
-      "reimbursements.expense_types.edit",
-      "reimbursements.expense_types.delete",
-    ],
-  },
-  {
     name: "Manager",
     description: "Team Manager with team-level access",
     permissions: [
@@ -94,11 +48,7 @@ const ROLE_DEFINITIONS: Array<{
       "kanban_board",
       "calendar",
       "email_center",
-      "leave_management",
-      "attendance",
-      "reimbursements.view",
-      "reimbursements.create",
-      "reimbursements.expense_types.view",
+      "team_management",
     ],
   },
   {
@@ -109,30 +59,14 @@ const ROLE_DEFINITIONS: Array<{
       "my_tasks",
       "kanban_board",
       "calendar",
-      "reimbursements.view",
-      "reimbursements.create",
-      "reimbursements.expense_types.view",
     ],
   },
 ];
 
 function getModuleForPermission(permission: string): string {
   if (
-    permission === "reimbursement_management" ||
-    permission.startsWith("reimbursements.")
-  )
-    return "reimbursements";
-  if (
-    permission.startsWith("hr_") ||
-    ["attendance", "leave_management", "leave_type_management"].includes(
-      permission,
-    )
-  )
-    return "hr";
-  if (
     [
       "user_management",
-      "workspaces",
       "role_management",
       "activity_logs",
     ].includes(permission)
@@ -280,28 +214,13 @@ async function seed() {
     "├──────────┼──────────────────────────────────────────────────────────┤",
   );
   console.log(
-    "│ Admin    │ ALL permissions (incl. all 10 reimbursement permissions) │",
+    "│ Admin    │ ALL permissions                                          │",
   );
   console.log(
-    "│ HR       │ dashboard, tasks, kanban, calendar, HR, leave types,     │",
+    "│ Manager  │ dashboard, tasks, kanban, calendar, email, teams         │",
   );
   console.log(
-    "│          │ email, teams, reimbursement mgmt/view/create/approve/    │",
-  );
-  console.log(
-    "│          │ reject & expense types (no reimbursements.pay)           │",
-  );
-  console.log(
-    "│ Manager  │ dashboard, tasks, kanban, calendar, email, leave mgmt,   │",
-  );
-  console.log(
-    "│          │ attendance, reimbursements view/create/expense_types.view│",
-  );
-  console.log(
-    "│ Employee │ dashboard, tasks, kanban, calendar,                      │",
-  );
-  console.log(
-    "│          │ reimbursements view/create/expense_types.view            │",
+    "│ Employee │ dashboard, tasks, kanban, calendar                       │",
   );
   console.log(
     "└──────────┴──────────────────────────────────────────────────────────┘",

@@ -10,7 +10,6 @@ import {
   activityLogs,
   workspaceMembers,
   teams,
-  attendanceSettings,
 } from "../../db/schema";
 import { and, eq } from "drizzle-orm";
 import argon2 from "argon2";

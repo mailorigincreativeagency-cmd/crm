@@ -355,36 +355,4 @@ export const dashboardService = {
     });
     return response.data.data;
   },
-
-  getLeaveBalance: async (): Promise<LeaveBalanceItem[]> => {
-    const response = await apiClient.get(`/leaves/balance`);
-    return response.data.data;
-  },
-
-  getMonthlyAttendance: async (
-    month: number,
-    year: number,
-  ): Promise<MonthlyAttendanceItem[]> => {
-    const response = await apiClient.get(`/attendance/calendar-monthly`, {
-      params: { month, year },
-    });
-    return response.data.data;
-  },
-
-  getHrKpi: async (dateFrom?: string, dateTo?: string): Promise<HrKpiData> => {
-    const response = await apiClient.get(`/hr-dashboard/kpi`, {
-      params: { dateFrom, dateTo },
-    });
-    return response.data.data;
-  },
-
-  getHrCharts: async (
-    dateFrom?: string,
-    dateTo?: string,
-  ): Promise<HrChartsData> => {
-    const response = await apiClient.get(`/hr-dashboard/charts`, {
-      params: { dateFrom, dateTo },
-    });
-    return response.data.data;
-  },
 };

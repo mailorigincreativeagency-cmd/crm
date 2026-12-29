@@ -1,8 +1,6 @@
 // src/components/dashboard/sidebar/AppSidebar.tsx
 import {
   Bell,
-  Building2,
-  CalendarCheck,
   CalendarDays,
   ChartColumnBig,
   ChevronUp,
@@ -11,13 +9,10 @@ import {
   LogOut,
   Logs,
   Mail,
-  Megaphone,
   NotebookText,
-  Receipt,
   Settings,
   ShieldCheck,
   UserCog,
-  UserMinus,
   Users,
   X,
   type LucideIcon,
@@ -96,37 +91,7 @@ const WorkspaceNav: NavItem[] = [
   },
 ];
 
-const HrManagement: NavItem[] = [
-  {
-    title: "HR Dashboard",
-    url: "hr-dashboard",
-    icon: LayoutDashboard,
-    permission: "hr_dashboard",
-  },
-  {
-    title: "Attendance",
-    url: "attendance-management",
-    icon: CalendarCheck,
-    permission: "attendance",
-  },
-  {
-    title: "Leave Management",
-    url: "leave-management",
-    icon: UserMinus,
-    permission: "leave_management",
-  },
-  {
-    title: "HR Calendar",
-    url: "hr-calendar",
-    icon: CalendarDays,
-    permission: "hr_calendar",
-  },
-  {
-    title: "Announcements",
-    url: "announcements",
-    icon: Megaphone,
-    permission: "hr_dashboard",
-  },
+const TeamNav: NavItem[] = [
   {
     title: "Email Center",
     url: "email-center",
@@ -149,12 +114,6 @@ const Admin: NavItem[] = [
     permission: "analytics",
   },
   {
-    title: "Workspaces",
-    url: "workspaces",
-    icon: Building2,
-    permission: "workspaces",
-  },
-  {
     title: "User Management",
     url: "user-management",
     icon: UserCog,
@@ -165,12 +124,6 @@ const Admin: NavItem[] = [
     url: "role-management",
     icon: ShieldCheck,
     permission: "role_management",
-  },
-  {
-    title: "Reimbursment Management",
-    url: "reimbursment-management",
-    icon: Receipt,
-    permission: "reimbursment_management",
   },
   {
     title: "Activity Logs",
@@ -197,22 +150,12 @@ const general = [
     url: "settings",
     permission: "settings",
   },
-  {
-    title: "Apply & Manage leaves",
-    url: "leaves",
-    permission: "settings",
-  },
-  {
-    title: "Claim Reimbursement",
-    url: "claim-reimbursement",
-    permission: "settings",
-  },
 ];
 
 // Export all routes for DashboardLayout header
 export const allDashboardRoutes = [
   ...WorkspaceNav,
-  ...HrManagement,
+  ...TeamNav,
   ...Admin,
   ...general,
 ];
@@ -258,7 +201,7 @@ export function AppSidebar() {
 
   const groups = [
     { key: "workspace", label: "Workspace", items: filterByPermission(WorkspaceNav) },
-    { key: "hr", label: "HR & People", items: filterByPermission(HrManagement) },
+    { key: "team", label: "Communication & Teams", items: filterByPermission(TeamNav) },
     { key: "admin", label: "Administration", items: filterByPermission(Admin) },
   ].filter((g) => g.items.length > 0);
 
@@ -282,7 +225,6 @@ export function AppSidebar() {
 
   const getAvatarColor = () => {
     if (userRole === "Admin") return "bg-red-500";
-    if (userRole === "HR") return "bg-purple-500";
     if (userRole === "Manager") return "bg-blue-500";
     return "bg-emerald-600";
   };

@@ -20,8 +20,5 @@ router.get("/tasks", analyticsController.getTaskDetails);
 router.get("/team-workload", analyticsController.getTeamWorkload);
 router.get("/team-completion-rate", analyticsController.getTeamCompletionRate);
 router.get("/priority-trends", analyticsController.getPriorityTrends);
-router.get("/attendance-trend", analyticsController.getAttendanceTrend);
-router.get("/employee-distribution", analyticsController.getEmployeeDistribution);
-router.get("/leave-trends", analyticsController.getLeaveTrends);
 
 export default router;
