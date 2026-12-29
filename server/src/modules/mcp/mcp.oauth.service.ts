@@ -155,7 +155,7 @@ async function defaultFetchCimdJson(urlStr: string): Promise<CimdFetchResult> {
         headers: {
           Accept: "application/json",
           Host: hostname,
-          "User-Agent": "TaskFlow-MCP-OAuth/1.0",
+          "User-Agent": "Origin-CRM-MCP-OAuth/1.0",
         },
         lookup: createPinnedLookup(pinnedIp.address) as any,
       },
@@ -693,7 +693,7 @@ export class McpOAuthService {
   }
 
   /**
-   * Fetch consent screen details for an authenticated TaskFlow user.
+   * Fetch consent screen details for an authenticated Origin CRM user.
    */
   async getConsentDetails(requestId: string, userId: string) {
     if (!requestId || requestId.length > 64) {

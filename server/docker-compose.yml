@@ -1,9 +1,9 @@
-name: taskflow
+name: origin_crm
 
 services:
   mysql:
     image: mysql:8.0
-    container_name: taskflow_mysql
+    container_name: origin_crm_mysql
     restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: rootpassword
@@ -13,7 +13,7 @@ services:
     ports:
       - "3307:3306"
     volumes:
-      - taskflow_mysql_data:/var/lib/mysql
+      - origin_crm_mysql_data:/var/lib/mysql
 
 volumes:
-  taskflow_mysql_data:
+  origin_crm_mysql_data:

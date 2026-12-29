@@ -293,13 +293,13 @@ export function AppSidebar() {
             <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-background/80 ring-1 ring-border/70">
               <img
                 src="/logo.png"
-                alt="Taskflow logo"
+                alt="Origin CRM logo"
                 className="h-6 w-6 object-contain"
               />
             </div>
             <div className="min-w-0">
               <span className="pacifico-regular block text-lg leading-none tracking-wider text-sidebar-foreground">
-                Taskflow
+                Origin CRM
               </span>
               {workspaceName && (
                 <span className="mt-1 block truncate text-[11px] font-medium text-muted-foreground">

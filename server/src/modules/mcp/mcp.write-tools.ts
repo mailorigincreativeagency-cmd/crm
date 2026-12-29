@@ -233,7 +233,7 @@ async function runAuditedWrite<T>(params: {
 /**
  * Register the 6 Stage 2 write tools.
  * NO delete, NO approvals, NO payments, NO user/role changes, NO punch in/out.
- * Reuses existing TaskFlow services (single write path) inside AsyncLocalStorage
+ * Reuses existing Origin CRM services (single write path) inside AsyncLocalStorage
  * so Activity Logs automatically record "via <AI app>".
  */
 export function registerStage2WriteTools(

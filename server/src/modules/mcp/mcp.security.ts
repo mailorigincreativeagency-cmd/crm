@@ -15,8 +15,8 @@ export const MCP_WRITE_SCOPE = "mcp:write";
 
 const DEFAULT_ALLOWED_REDIRECT_HOSTS = ["claude.ai", "chatgpt.com"];
 
-const PRODUCTION_API_BASE_URL = "https://taskflowapi.origincreativeagency.com";
-const PRODUCTION_FRONTEND_BASE_URL = "https://taskflow.origincreativeagency.com";
+const PRODUCTION_API_BASE_URL = "https://crmapi.origincreativeagency.com";
+const PRODUCTION_FRONTEND_BASE_URL = "https://crm.origincreativeagency.com";
 
 // Control characters except \t (0x09), \n (0x0A), \r (0x0D)
 const ASCII_CTRL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;

@@ -12,7 +12,7 @@ process.env.SMTP_PORT ||= "465";
 process.env.SMTP_USER ||= "sender@example.test";
 process.env.SMTP_PASS ||= "secret-pass";
 process.env.MAIL_FROM_EMAIL ||= "noreply@example.test";
-process.env.EMAIL_IMAGES_DIR ||= path.join(os.tmpdir(), "taskflow-email-assets-unit");
+process.env.EMAIL_IMAGES_DIR ||= path.join(os.tmpdir(), "origin-crm-email-assets-unit");
 
 import {
   compileEmailHtml,

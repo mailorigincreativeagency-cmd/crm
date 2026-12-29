@@ -156,7 +156,7 @@ export default function OAuthConsentPage() {
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <Bot className="h-4 w-4" />
           </div>
-          <span>TaskFlow AI Connection</span>
+          <span>Origin CRM AI Connection</span>
         </div>
 
         <SurfaceCard className="overflow-hidden">
@@ -197,7 +197,7 @@ export default function OAuthConsentPage() {
                   {details.clientName}
                 </h1>
                 <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                  wants read-only access to your TaskFlow account
+                  wants read-only access to your Origin CRM account
                   {user?.email ? ` (${user.email})` : ""}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -223,7 +223,7 @@ export default function OAuthConsentPage() {
                   <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
                   <p className="min-w-0 break-words">
                     This app registered dynamically and has not been verified by
-                    TaskFlow. Only approve if you recognize{" "}
+                    Origin CRM. Only approve if you recognize{" "}
                     <span className="font-mono font-medium">
                       {details.redirectHost}
                     </span>

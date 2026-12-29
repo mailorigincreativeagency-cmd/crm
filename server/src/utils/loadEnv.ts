@@ -107,7 +107,7 @@ export function getRequiredEnvMissing(
 /**
  * Load environment variables from:
  *   1. Existing `process.env` (highest priority — never overridden)
- *   2. Explicit `envFile` / `TASKFLOW_ENV_FILE` (if provided)
+ *   2. Explicit `envFile` / `ORIGIN_CRM_ENV_FILE` (if provided)
  *   3. `<appRoot>/.env` (if present)
  *   4. `<appRoot>/.htaccess` `SetEnv` lines (server Setup Node.js App)
  *
@@ -131,7 +131,7 @@ export function loadAppEnv(options?: {
     }
   };
 
-  const explicitFile = options?.envFile || env.TASKFLOW_ENV_FILE;
+  const explicitFile = options?.envFile || env.ORIGIN_CRM_ENV_FILE;
   if (explicitFile && fs.existsSync(explicitFile)) {
     const parsed = dotenv.parse(fs.readFileSync(explicitFile, "utf8"));
     applyMissing(parsed);

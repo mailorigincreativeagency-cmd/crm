@@ -20,7 +20,7 @@ process.env.SMTP_SECURE ||= "true";
 process.env.SMTP_USER ||= "test@example.test";
 process.env.SMTP_PASS ||= "SUPER_SECRET_SMTP_TEST_PASS_DO_NOT_LOG";
 process.env.MAIL_FROM_EMAIL ||= "noreply@example.test";
-process.env.MAIL_FROM_NAME ||= "Taskflow Test";
+process.env.MAIL_FROM_NAME ||= "Origin CRM Test";
 process.env.MAIL_SEND_DELAY_MS ||= "0";
 process.env.MAIL_MAX_PER_HOUR ||= "100";
 

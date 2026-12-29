@@ -32,7 +32,7 @@ class ExportPdfService {
     // Title
     this.pdf.setFontSize(24);
     this.pdf.setTextColor(30, 41, 59);
-    this.pdf.text("Taskflow Analytics Report", this.margin, this.yPos);
+    this.pdf.text("Origin CRM Analytics Report", this.margin, this.yPos);
     this.yPos += 10;
 
     // Period
@@ -419,7 +419,7 @@ class ExportPdfService {
         this.pageHeight - 10,
       );
       this.pdf.text(
-        "Taskflow Analytics Report",
+        "Origin CRM Analytics Report",
         this.pageWidth - this.margin,
         this.pageHeight - 10,
         { align: "right" },

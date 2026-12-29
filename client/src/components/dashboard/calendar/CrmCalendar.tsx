@@ -1,13 +1,9 @@
-// Check for unused Attendance/Leave/HR imports in TaskFlowCalender later
-import { useState, useRef, useCallback, useMemo, useEffect } from "react";
-import { useTheme } from "next-themes";
+import { useRef, useCallback, useMemo, useEffect } from "react";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import interactionPlugin from "@fullcalendar/interaction";
 import {
   AlertTriangle,
-  BellOff,
-  BellRing,
   CalendarClock,
   CornerDownRight,
   Globe,
@@ -28,22 +24,7 @@ import type {
 } from "@fullcalendar/core";
 import type { DateClickArg } from "@fullcalendar/interaction";
 import { UserAvatar } from "@/components/ui/user-avatar";
-import { Badge } from "@/components/ui/badge";
-import { EventDetailDialog } from "./EventDetailDialog";
 import { PageHeader, SurfaceCard } from "../shared";
-
-function formatHolidayDisplayDate(isoDate: string): string {
-  const parts = String(isoDate || "").split("-").map(Number);
-  if (parts.length !== 3 || parts.some(Number.isNaN)) return isoDate;
-  const [y, m, d] = parts;
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", {
-    weekday: "long",
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
 
 interface CalendarTask {
   id: string;
@@ -61,26 +42,12 @@ interface CalendarTask {
   isAfterParentDueDate?: boolean;
   canViewParent?: boolean;
 }
-interface AttendanceDay {
-  date: string;
-  status: string;
-}
-interface HolidayItem {
-  id: string;
-  holidayDate: string;
-  name: string;
-}
-interface TaskFlowCalendarProps {
+
+interface CrmCalendarProps {
   tasks: CalendarTask[];
   userEvents?: UserEvent[];
-  leaveEvents?: any[];
-  attendanceDays: AttendanceDay[];
-  holidays?: HolidayItem[];
   weeklyOffDays?: number[];
-  missedPunchInEnabled?: boolean;
-  missedPunchInTime?: string;
   workspaceTimezone?: string;
-  canSeeLeaveCards?: boolean;
   onTaskDrop: (taskId: string, newDueDate: string) => void;
   onTaskClick: (taskId: string) => void;
   onUserEventClick?: (event: UserEvent) => void;
@@ -91,7 +58,6 @@ interface TaskFlowCalendarProps {
   ) => void;
   onNewEventClick?: () => void;
   onDateClick: (date: string) => void;
-  onMonthChange: (month: number, year: number) => void;
   onRangeChange?: (startIso: string, endIso: string) => void;
 }
 
@@ -116,104 +82,61 @@ const priorityColors: Record<string, string> = {
   High: "#ef4444",
   Urgent: "#991b1b",
 };
-const attendanceColors: Record<string, { light: string; dark: string }> = {
-  PRESENT: { light: "#bbf7d0", dark: "rgba(22, 163, 74, 0.28)" },
-  LATE: { light: "#fef08a", dark: "rgba(202, 138, 4, 0.28)" },
-  ABSENT: { light: "#fecaca", dark: "rgba(220, 38, 38, 0.28)" },
-  HALF_DAY: { light: "#fdba74", dark: "rgba(234, 88, 12, 0.28)" },
-  ON_LEAVE: { light: "#d8b4fe", dark: "rgba(147, 51, 234, 0.28)" },
-};
-const leaveColors: Record<string, string> = {
-  CASUAL: "#f97316",
-  SICK: "#ef4444",
-  EARNED: "#8b5cf6",
-  UNPAID: "#6b7280",
-};
 
-export default function TaskFlowCalendar({
+export default function CrmCalendar({
   tasks,
   userEvents = [],
-  leaveEvents = [],
-  attendanceDays,
-  holidays = [],
   weeklyOffDays = [0],
-  missedPunchInEnabled = false,
-  missedPunchInTime = "11:30",
   workspaceTimezone = "UTC",
-  canSeeLeaveCards = false,
   onTaskDrop,
   onTaskClick,
   onUserEventClick,
   onUserEventDrop,
   onNewEventClick,
   onDateClick,
-  onMonthChange,
   onRangeChange,
-}: TaskFlowCalendarProps) {
-  const { resolvedTheme } = useTheme();
+}: CrmCalendarProps) {
   const calendarRef = useRef<any>(null);
-  const lastMonthRef = useRef<string>("");
   const lastRangeRef = useRef<string>("");
-  const [holidayDialog, setHolidayDialog] = useState<{
-    type: "holiday";
-    title: string;
-    date: string;
-    holidayName: string;
-  } | null>(null);
 
   const weeklyOffSet = useMemo(
     () => new Set(weeklyOffDays),
     [weeklyOffDays],
   );
 
-  // Build layered day-cell CSS (weekly off -> holiday -> attendance wins)
-  // plus mobile-friendly FullCalendar toolbar rules
+  // Build day-cell CSS (weekly offs) plus mobile-friendly FullCalendar toolbar rules
   const calendarCSS = useMemo(() => {
     const weeklyOffRules = weeklyOffDays
       .filter((d) => d >= 0 && d <= 6)
       .map((d) => {
         const cls = WEEKDAY_CLASSES[d];
         return `
-.taskflow-calendar .fc-daygrid-day.fc-day-${cls} { background-color: #f1f5f9; }
-.dark .taskflow-calendar .fc-daygrid-day.fc-day-${cls} { background-color: rgba(148, 163, 184, 0.10); }`;
+.crm-calendar .fc-daygrid-day.fc-day-${cls} { background-color: #f1f5f9; }
+.dark .crm-calendar .fc-daygrid-day.fc-day-${cls} { background-color: rgba(148, 163, 184, 0.10); }`;
       })
-      .join("\n");
-
-    const attendanceRules = (attendanceDays || [])
-      .map((day) => {
-        const parts = day.date.split("/").map(Number);
-        if (parts.length !== 3 || parts.some(Number.isNaN)) return "";
-        const [d, m, y] = parts;
-        const fcDate = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-        const color = attendanceColors[day.status];
-        return color
-          ? `.taskflow-calendar .fc-daygrid-day[data-date="${fcDate}"] { background-color: ${color.light} !important; }\n.dark .taskflow-calendar .fc-daygrid-day[data-date="${fcDate}"] { background-color: ${color.dark} !important; }`
-          : "";
-      })
-      .filter(Boolean)
       .join("\n");
 
     const responsiveRules = `
-.taskflow-calendar .fc {
+.crm-calendar .fc {
   --fc-border-color: hsl(var(--border));
   --fc-page-bg-color: transparent;
   --fc-neutral-bg-color: hsl(var(--muted) / 0.45);
   --fc-today-bg-color: rgba(16, 185, 129, 0.08);
 }
-.dark .taskflow-calendar .fc {
+.dark .crm-calendar .fc {
   --fc-today-bg-color: rgba(16, 185, 129, 0.14);
 }
-.taskflow-calendar .fc-theme-standard td,
-.taskflow-calendar .fc-theme-standard th,
-.taskflow-calendar .fc-scrollgrid {
+.crm-calendar .fc-theme-standard td,
+.crm-calendar .fc-theme-standard th,
+.crm-calendar .fc-scrollgrid {
   border-color: var(--color-border, #e2e8f0);
 }
-.dark .taskflow-calendar .fc-theme-standard td,
-.dark .taskflow-calendar .fc-theme-standard th,
-.dark .taskflow-calendar .fc-scrollgrid {
+.dark .crm-calendar .fc-theme-standard td,
+.dark .crm-calendar .fc-theme-standard th,
+.dark .crm-calendar .fc-scrollgrid {
   border-color: rgba(255, 255, 255, 0.1);
 }
-.taskflow-calendar .fc-col-header-cell {
+.crm-calendar .fc-col-header-cell {
   background-color: rgba(148, 163, 184, 0.08);
   padding: 6px 0;
   font-size: 0.75rem;
@@ -221,7 +144,7 @@ export default function TaskFlowCalendar({
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
-.taskflow-calendar .fc-daygrid-day-top {
+.crm-calendar .fc-daygrid-day-top {
   flex-direction: row;
   justify-content: space-between;
   align-items: flex-start;
@@ -229,84 +152,84 @@ export default function TaskFlowCalendar({
   padding: 3px 4px 0;
   gap: 2px;
 }
-.taskflow-calendar .fc-daygrid-day-number {
+.crm-calendar .fc-daygrid-day-number {
   width: 100%;
   padding: 0;
   font-size: 0.75rem;
   font-weight: 500;
 }
-.taskflow-calendar .fc-toolbar {
+.crm-calendar .fc-toolbar {
   flex-wrap: wrap;
   gap: 0.5rem;
   margin-bottom: 1rem !important;
 }
-.taskflow-calendar .fc-toolbar-title {
+.crm-calendar .fc-toolbar-title {
   font-size: 1.125rem;
   font-weight: 600;
   letter-spacing: -0.015em;
 }
-.taskflow-calendar .fc-button {
+.crm-calendar .fc-button {
   min-height: 36px;
   border-radius: 0.5rem;
   font-size: 0.8125rem;
   font-weight: 500;
   box-shadow: none !important;
 }
-.taskflow-calendar .fc-button-primary {
+.crm-calendar .fc-button-primary {
   background-color: #059669;
   border-color: #059669;
   color: #fff;
 }
-.taskflow-calendar .fc-button-primary:hover {
+.crm-calendar .fc-button-primary:hover {
   background-color: #047857;
   border-color: #047857;
 }
-.taskflow-calendar .fc-button-primary:not(:disabled).fc-button-active,
-.taskflow-calendar .fc-button-primary:not(:disabled):active {
+.crm-calendar .fc-button-primary:not(:disabled).fc-button-active,
+.crm-calendar .fc-button-primary:not(:disabled):active {
   background-color: #065f46;
   border-color: #065f46;
 }
-.taskflow-calendar .fc-button-group {
+.crm-calendar .fc-button-group {
   gap: 2px;
 }
-.taskflow-calendar .fc-button-group > .fc-button {
+.crm-calendar .fc-button-group > .fc-button {
   border-radius: 0.5rem !important;
 }
-.taskflow-calendar .fc-daygrid-event {
+.crm-calendar .fc-daygrid-event {
   border-radius: 0.375rem;
   margin-top: 2px;
 }
 @media (max-width: 640px) {
-  .taskflow-calendar .fc-toolbar {
+  .crm-calendar .fc-toolbar {
     flex-direction: column;
     align-items: stretch;
   }
-  .taskflow-calendar .fc-toolbar-chunk {
+  .crm-calendar .fc-toolbar-chunk {
     display: flex;
     justify-content: center;
     flex-wrap: wrap;
     gap: 0.25rem;
   }
-  .taskflow-calendar .fc-toolbar-title {
+  .crm-calendar .fc-toolbar-title {
     font-size: 1rem;
     text-align: center;
   }
-  .taskflow-calendar .fc-button {
+  .crm-calendar .fc-button {
     min-height: 44px;
     padding: 0.375rem 0.625rem;
     font-size: 0.75rem;
   }
-  .taskflow-calendar .fc-col-header-cell-cushion {
+  .crm-calendar .fc-col-header-cell-cushion {
     font-size: 0.6875rem;
     padding: 2px 1px;
   }
-  .taskflow-calendar .fc-daygrid-day-frame {
+  .crm-calendar .fc-daygrid-day-frame {
     min-height: 4.5rem;
   }
-  .taskflow-calendar .fc-daygrid-day-number {
+  .crm-calendar .fc-daygrid-day-number {
     font-size: 0.6875rem;
   }
-  .taskflow-calendar .fc-weekoff-badge {
+  .crm-calendar .fc-weekoff-badge {
     font-size: 7px;
     padding: 0 2px;
     line-height: 1.25;
@@ -314,34 +237,27 @@ export default function TaskFlowCalendar({
 }
 `;
 
-    return `${weeklyOffRules}\n${attendanceRules}\n${responsiveRules}`;
-  }, [attendanceDays, weeklyOffDays]);
+    return `${weeklyOffRules}\n${responsiveRules}`;
+  }, [weeklyOffDays]);
 
   useEffect(() => {
     let styleEl = document.getElementById(
-      "attendance-calendar-styles",
+      "crm-calendar-styles",
     ) as HTMLStyleElement | null;
     if (!styleEl) {
       styleEl = document.createElement("style");
-      styleEl.id = "attendance-calendar-styles";
+      styleEl.id = "crm-calendar-styles";
       document.head.appendChild(styleEl);
     }
     styleEl.textContent = calendarCSS;
     return () => {
-      const existing = document.getElementById("attendance-calendar-styles");
+      const existing = document.getElementById("crm-calendar-styles");
       if (existing) existing.remove();
     };
   }, [calendarCSS]);
 
   const handleDatesSet = useCallback(
     (arg: any) => {
-      const monthKey = `${arg.view.currentStart.getMonth()}-${arg.view.currentStart.getFullYear()}`;
-      if (monthKey !== lastMonthRef.current) {
-        lastMonthRef.current = monthKey;
-        const m = arg.view.currentStart.getMonth() + 1;
-        const y = arg.view.currentStart.getFullYear();
-        onMonthChange(m, y);
-      }
       if (onRangeChange && arg.start && arg.end) {
         // Add ±7 day buffer so edge dates in week/month views stay populated
         const bufStart = new Date(arg.start.getTime() - 7 * 86_400_000);
@@ -357,7 +273,7 @@ export default function TaskFlowCalendar({
         }
       }
     },
-    [onMonthChange, onRangeChange],
+    [onRangeChange],
   );
 
   const taskEvents: EventInput[] = useMemo(
@@ -382,50 +298,6 @@ export default function TaskFlowCalendar({
         },
       })),
     [tasks],
-  );
-
-  const leaveEventsList: EventInput[] = useMemo(
-    () =>
-      canSeeLeaveCards
-        ? leaveEvents.map((l) => ({
-            id: l.id,
-            title: `🏖️ ${l.title}`,
-            start: toFullCalendarDate(l.dueDate),
-            allDay: true,
-            backgroundColor: leaveColors[l.leaveType] || "#f97316",
-            borderColor: "transparent",
-            textColor: "#fff",
-            editable: false,
-            startEditable: false,
-            durationEditable: false,
-            classNames: ["leave-event"],
-            extendedProps: { type: "leave" },
-          }))
-        : [],
-    [canSeeLeaveCards, leaveEvents],
-  );
-
-  const holidayEventsList: EventInput[] = useMemo(
-    () =>
-      holidays.map((h) => ({
-        id: `holiday-${h.id}`,
-        title: `${h.name} - Company Holiday`,
-        start: h.holidayDate,
-        allDay: true,
-        backgroundColor: "#eab308",
-        borderColor: "#eab308",
-        textColor: "#111827",
-        editable: false,
-        startEditable: false,
-        durationEditable: false,
-        display: "block",
-        extendedProps: {
-          type: "holiday",
-          holidayDate: h.holidayDate,
-          holidayName: h.name,
-        },
-      })),
-    [holidays],
   );
 
   const userEventInputs: EventInput[] = useMemo(
@@ -487,17 +359,6 @@ export default function TaskFlowCalendar({
               </div>
             )}
           </div>
-        </div>
-      );
-    }
-
-    if (eventType === "holiday") {
-      return (
-        <div
-          className="p-1 text-xs overflow-hidden font-medium"
-          title={`${eventInfo.event.title} (${eventInfo.event.extendedProps.holidayDate})`}
-        >
-          <div className="truncate">🎉 {eventInfo.event.title}</div>
         </div>
       );
     }
@@ -585,46 +446,24 @@ export default function TaskFlowCalendar({
   };
 
   return (
-    <div className="taskflow-calendar mx-auto w-full min-w-0 space-y-4 overflow-x-hidden pb-6">
+    <div className="crm-calendar mx-auto w-full min-w-0 space-y-4 overflow-x-hidden pb-6">
       <PageHeader
         title="Calendar"
         badge={workspaceTimezone}
         badgeTone="neutral"
-        description="Tasks, sub-tasks, private events, holidays, and weekly offs."
+        description="Tasks, sub-tasks, private events, and weekly offs."
         actions={
-          <>
-            <Badge
-              variant="outline"
-              className={
-                missedPunchInEnabled
-                  ? "min-h-[44px] w-fit gap-1.5 px-3 text-xs font-medium bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 sm:min-h-[36px]"
-                  : "min-h-[44px] w-fit gap-1.5 px-3 text-xs font-medium bg-muted text-muted-foreground border-border sm:min-h-[36px]"
-              }
+          onNewEventClick ? (
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-[44px] w-full cursor-pointer gap-1.5 bg-indigo-600 px-3.5 text-xs text-white hover:bg-indigo-700 sm:min-h-[36px] sm:w-auto"
+              onClick={onNewEventClick}
             >
-              {missedPunchInEnabled ? (
-                <>
-                  <BellRing className="size-3.5 shrink-0" />
-                  <span>Punch-in reminders: On ({missedPunchInTime})</span>
-                </>
-              ) : (
-                <>
-                  <BellOff className="size-3.5 shrink-0" />
-                  <span>Punch-in reminders: Off</span>
-                </>
-              )}
-            </Badge>
-            {onNewEventClick && (
-              <Button
-                type="button"
-                size="sm"
-                className="min-h-[44px] w-full cursor-pointer gap-1.5 bg-indigo-600 px-3.5 text-xs text-white hover:bg-indigo-700 sm:min-h-[36px] sm:w-auto"
-                onClick={onNewEventClick}
-              >
-                <Plus className="h-4 w-4" />
-                <span>New Event</span>
-              </Button>
-            )}
-          </>
+              <Plus className="h-4 w-4" />
+              <span>New Event</span>
+            </Button>
+          ) : undefined
         }
       />
 
@@ -636,13 +475,6 @@ export default function TaskFlowCalendar({
             style={{ backgroundColor: "#4f46e5", borderColor: "#3730a3" }}
           />
           Event
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span
-            className="inline-block h-3 w-3 rounded border"
-            style={{ backgroundColor: "#eab308", borderColor: "#eab308" }}
-          />
-          Holiday
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="inline-block h-3 w-3 rounded border border-slate-300 bg-slate-200/90 dark:border-slate-600 dark:bg-slate-700/60" />
@@ -657,78 +489,60 @@ export default function TaskFlowCalendar({
       <SurfaceCard className="overflow-hidden p-2.5 sm:p-4">
         <div className="min-w-0 overflow-x-auto">
           <FullCalendar
-        ref={calendarRef}
-        plugins={[dayGridPlugin, interactionPlugin]}
-        initialView="dayGridMonth"
-        headerToolbar={{
-          left: "prev,next today",
-          center: "title",
-          right: "dayGridMonth,dayGridWeek,dayGridDay",
-        }}
-        events={[
-          ...holidayEventsList,
-          ...userEventInputs,
-          ...taskEvents,
-          ...leaveEventsList,
-        ]}
-        editable
-        droppable
-        selectable
-        eventClick={(info: EventClickArg) => {
-          const eventType = info.event.extendedProps.type;
-          if (eventType === "user_event") {
-            const ev = info.event.extendedProps.userEvent as UserEvent;
-            onUserEventClick?.(ev);
-          } else if (eventType === "task") {
-            onTaskClick(info.event.id);
-          } else if (eventType === "holiday") {
-            const holidayName = String(
-              info.event.extendedProps.holidayName || info.event.title,
-            );
-            const holidayDate = String(
-              info.event.extendedProps.holidayDate || "",
-            );
-            setHolidayDialog({
-              type: "holiday",
-              title: `${holidayName} - Company Holiday`,
-              date: formatHolidayDisplayDate(holidayDate),
-              holidayName,
-            });
-          }
-        }}
-        eventDrop={(info: EventDropArg) => {
-          const eventType = info.event.extendedProps.type;
-          if (eventType === "user_event") {
-            const ev = info.event.extendedProps.userEvent as UserEvent;
-            if (!ev.isCreator || !info.event.start || !onUserEventDrop) {
-              info.revert();
-              return;
-            }
-            onUserEventDrop(
-              ev.id,
-              info.event.startStr.split("T")[0],
-              info.revert,
-            );
-            return;
-          }
-          if (eventType !== "task") {
-            info.revert();
-            return;
-          }
-          if (info.event.start)
-            onTaskDrop(info.event.id, info.event.startStr.split("T")[0]);
-        }}
-        dateClick={(info: DateClickArg) => onDateClick(info.dateStr)}
-        datesSet={handleDatesSet}
-        eventContent={renderEventContent}
-        dayCellContent={renderDayCellContent}
-        height="auto"
-        contentHeight="auto"
-        aspectRatio={1.8}
-        dayMaxEvents={3}
-        moreLinkClick="popover"
-        eventDisplay="block"
-      />
+            ref={calendarRef}
+            plugins={[dayGridPlugin, interactionPlugin]}
+            initialView="dayGridMonth"
+            headerToolbar={{
+              left: "prev,next today",
+              center: "title",
+              right: "dayGridMonth,dayGridWeek,dayGridDay",
+            }}
+            events={[...userEventInputs, ...taskEvents]}
+            editable
+            droppable
+            selectable
+            eventClick={(info: EventClickArg) => {
+              const eventType = info.event.extendedProps.type;
+              if (eventType === "user_event") {
+                const ev = info.event.extendedProps.userEvent as UserEvent;
+                onUserEventClick?.(ev);
+              } else if (eventType === "task") {
+                onTaskClick(info.event.id);
+              }
+            }}
+            eventDrop={(info: EventDropArg) => {
+              const eventType = info.event.extendedProps.type;
+              if (eventType === "user_event") {
+                const ev = info.event.extendedProps.userEvent as UserEvent;
+                if (!ev.isCreator || !info.event.start || !onUserEventDrop) {
+                  info.revert();
+                  return;
+                }
+                onUserEventDrop(
+                  ev.id,
+                  info.event.startStr.split("T")[0],
+                  info.revert,
+                );
+                return;
+              }
+              if (eventType !== "task") {
+                info.revert();
+                return;
+              }
+              if (info.event.start)
+                onTaskDrop(info.event.id, info.event.startStr.split("T")[0]);
+            }}
+            dateClick={(info: DateClickArg) => onDateClick(info.dateStr)}
+            datesSet={handleDatesSet}
+            eventContent={renderEventContent}
+            dayCellContent={renderDayCellContent}
+            height="auto"
+            contentHeight="auto"
+            aspectRatio={1.8}
+            dayMaxEvents={3}
+            moreLinkClick="popover"
+            eventDisplay="block"
+          />
         </div>
       </SurfaceCard>
 
@@ -771,7 +585,7 @@ export default function TaskFlowCalendar({
           </div>
           <div>
             <h4 className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Days &amp; Attendance
+              Days &amp; Events
             </h4>
             <div className="space-y-2">
               <div className="flex items-center gap-3">
@@ -784,33 +598,8 @@ export default function TaskFlowCalendar({
                 </span>
               </div>
               <div className="flex items-center gap-3">
-                <div
-                  className="h-4 w-4 shrink-0 rounded border"
-                  style={{ backgroundColor: "#eab308", borderColor: "#eab308" }}
-                />
-                <span className="text-sm text-foreground/85">Holiday</span>
-              </div>
-              <div className="flex items-center gap-3">
                 <div className="h-4 w-4 shrink-0 rounded border border-slate-300 bg-slate-200/90 dark:border-slate-600 dark:bg-slate-700/60" />
                 <span className="text-sm text-foreground/85">Week off</span>
-              </div>
-              {Object.entries(attendanceColors).map(([s, c]) => (
-                <div key={s} className="flex items-center gap-3">
-                  <div
-                    className="h-4 w-4 shrink-0 rounded border border-border"
-                    style={{
-                      backgroundColor:
-                        resolvedTheme === "dark" ? c.dark : c.light,
-                    }}
-                  />
-                  <span className="text-sm text-foreground/85">
-                    {s.replace("_", " ")}
-                  </span>
-                </div>
-              ))}
-              <div className="flex items-center gap-3">
-                <div className="h-4 w-4 shrink-0 rounded border border-border bg-card" />
-                <span className="text-sm text-foreground/85">Not Marked</span>
               </div>
             </div>
           </div>
@@ -826,10 +615,7 @@ export default function TaskFlowCalendar({
                 <strong className="text-foreground">Drag</strong> task → Change due date
               </p>
               <p>
-                <strong className="text-foreground">Click</strong> date → Create task (even on holidays / week offs)
-              </p>
-              <p>
-                <strong className="text-foreground">Click</strong> holiday → View holiday name
+                <strong className="text-foreground">Click</strong> date → Create task (even on week offs)
               </p>
               <p className="flex items-center gap-1">
                 <CornerDownRight className="h-3 w-3 shrink-0" />
@@ -839,12 +625,6 @@ export default function TaskFlowCalendar({
           </div>
         </div>
       </SurfaceCard>
-
-      <EventDetailDialog
-        open={Boolean(holidayDialog)}
-        onClose={() => setHolidayDialog(null)}
-        eventData={holidayDialog}
-      />
     </div>
   );
 }

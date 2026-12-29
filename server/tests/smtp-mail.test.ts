@@ -12,7 +12,7 @@ process.env.SMTP_SECURE = "true";
 process.env.SMTP_USER = "sender@example.test";
 process.env.SMTP_PASS = TEST_SMTP_PASS;
 process.env.MAIL_FROM_EMAIL = "noreply@example.test";
-process.env.MAIL_FROM_NAME = "Taskflow Test";
+process.env.MAIL_FROM_NAME = "Origin CRM Test";
 process.env.MAIL_SEND_DELAY_MS = "40";
 process.env.MAIL_MAX_PER_HOUR = "3";
 

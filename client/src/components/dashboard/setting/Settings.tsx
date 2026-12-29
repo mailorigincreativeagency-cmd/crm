@@ -559,7 +559,7 @@ export default function Settings() {
             Appearance
           </CardTitle>
           <CardDescription>
-            Choose how TaskFlow looks for you on this device
+            Choose how Origin CRM looks for you on this device
           </CardDescription>
         </CardHeader>
         <CardContent className="p-4 sm:p-6">
@@ -822,7 +822,7 @@ export default function Settings() {
             Session
           </CardTitle>
           <CardDescription>
-            Sign out of your TaskFlow account on this device
+            Sign out of your Origin CRM account on this device
           </CardDescription>
         </CardHeader>
         <CardContent className="p-4 sm:p-6">

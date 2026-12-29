@@ -136,7 +136,7 @@ export class NotificationService {
       .from(workspaces)
       .where(eq(workspaces.id, input.workspaceId))
       .limit(1);
-    const workspaceName = ws?.name || "TaskFlow";
+    const workspaceName = ws?.name || "Origin CRM";
 
     const prefRows = await db
       .select({

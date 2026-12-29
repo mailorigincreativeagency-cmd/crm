@@ -6,7 +6,7 @@ export default function Loading() {
       <div className="h-10 w-10">
         <img src="/logo.png" alt="logo" className="object-cover" />
       </div>
-      <p className="special-font font-bold ">Taskflow</p>
+      <p className="special-font font-bold ">Origin CRM</p>
       <LoaderCircle className="animate-spin" />
     </div>
   );

@@ -337,7 +337,7 @@ describe("Phase 1B: Notifications, Preferences, Reminders & Daily Digest", () =>
 
     const outboxRows = await db.select().from(emailOutbox).where(eq(emailOutbox.workspaceId, ids.wsA));
     assert.equal(outboxRows.length, 1, "Must queue EXACTLY ONE email (no duplicate task assignment email)");
-    assert.ok(outboxRows[0].htmlBody.includes("TaskFlow"));
+    assert.ok(outboxRows[0].htmlBody.includes("Origin CRM"));
     assert.ok(outboxRows[0].textBody.includes("Launch Spec"));
 
     // Update, Kanban move, Calendar move, Comment as Assignee -> notify Creator ONLY (NOT Assignee, NOT Team Manager!)

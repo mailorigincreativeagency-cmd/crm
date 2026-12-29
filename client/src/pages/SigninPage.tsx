@@ -216,7 +216,7 @@ export default function SigninPage() {
         <div className="w-full max-w-[460px] bg-card text-card-foreground border border-tf-line rounded-[24px] p-7 sm:p-9 shadow-[0_30px_60px_-35px_rgba(11,18,32,0.35)]">
           <div className="flex items-center gap-3 mb-6">
             <img src="/logo.png" alt="Logo" className="h-9 w-9 rounded-lg" />
-            <span className="font-extrabold text-xl tracking-tight">Taskflow</span>
+            <span className="font-extrabold text-xl tracking-tight">Origin CRM</span>
           </div>
 
           <h1 className="font-extrabold tracking-[-0.03em] leading-[1.04] text-[30px] mb-1.5">

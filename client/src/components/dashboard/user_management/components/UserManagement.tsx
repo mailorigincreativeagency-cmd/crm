@@ -937,7 +937,7 @@ export const UserManagement: React.FC = () => {
                   onChange={(e) =>
                     setFormData({ ...formData, email: e.target.value })
                   }
-                  placeholder="john@taskflow.com"
+                  placeholder="alex@example.com"
                   disabled={isSubmitting}
                   className="min-h-[44px] sm:min-h-[38px]"
                 />

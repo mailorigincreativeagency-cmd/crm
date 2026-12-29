@@ -176,7 +176,7 @@ export function ConnectedAiApps() {
               Connected AI Apps
             </CardTitle>
             <CardDescription>
-              Read-only MCP connections authorized for your TaskFlow account.
+              Read-only MCP connections authorized for your Origin CRM account.
             </CardDescription>
           </div>
           <Button

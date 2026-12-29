@@ -450,7 +450,7 @@ test("MCP Stage 2: write tools, dual kill switches, read/write consent, @everyon
       },
     });
     assert.equal(uncertRes.json.result.isError, true);
-    assert.match(uncertRes.json.result.content[0].text, /check TaskFlow/i);
+    assert.match(uncertRes.json.result.content[0].text, /check Origin CRM/i);
 
     // 11. Activity Logs records "via <AI app>" and supports source=mcp filter
     const actRes = await req(baseUrl, "GET", "/api/activities?source=mcp", {

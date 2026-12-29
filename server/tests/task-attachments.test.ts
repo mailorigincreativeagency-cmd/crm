@@ -11,7 +11,7 @@ import argon2 from "argon2";
 import mysql from "mysql2/promise";
 import { and, eq, inArray } from "drizzle-orm";
 
-const tmpStorageDir = path.join(os.tmpdir(), `taskflow-att-test-${uuidv4()}`);
+const tmpStorageDir = path.join(os.tmpdir(), `origin-crm-att-test-${uuidv4()}`);
 process.env.TASK_ATTACHMENTS_DIR = tmpStorageDir;
 process.env.JWT_SECRET ||= "test-jwt-secret";
 process.env.JWT_REFRESH_SECRET ||= "test-jwt-refresh-secret";

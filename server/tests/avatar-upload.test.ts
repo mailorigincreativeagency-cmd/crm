@@ -18,7 +18,7 @@ if (!dbUrl || !/test/i.test(dbUrl)) {
 }
 
 // Isolated temp avatar storage dir
-const tmpAvatarsDir = path.join(os.tmpdir(), `taskflow-avatars-test-${uuidv4()}`);
+const tmpAvatarsDir = path.join(os.tmpdir(), `origin-crm-avatars-test-${uuidv4()}`);
 process.env.AVATARS_DIR = tmpAvatarsDir;
 process.env.SMTP_HOST ||= "smtp.example.test";
 process.env.SMTP_PORT ||= "465";
@@ -26,7 +26,7 @@ process.env.SMTP_SECURE ||= "true";
 process.env.SMTP_USER ||= "test@example.test";
 process.env.SMTP_PASS ||= "dummy-smtp-test-pass";
 process.env.MAIL_FROM_EMAIL ||= "noreply@example.test";
-process.env.MAIL_FROM_NAME ||= "Taskflow Test";
+process.env.MAIL_FROM_NAME ||= "Origin CRM Test";
 process.env.MAIL_SEND_DELAY_MS ||= "0";
 process.env.MAIL_MAX_PER_HOUR ||= "100";
 

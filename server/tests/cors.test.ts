@@ -81,8 +81,8 @@ describe("CORS origin normalization, defaults, production gating & 403 rejection
 
   test("normalizeOrigin trims whitespace, quotes, and trailing slashes", () => {
     assert.equal(
-      normalizeOrigin('  "https://taskflow.origincreativeagency.com///"  '),
-      "https://taskflow.origincreativeagency.com",
+      normalizeOrigin('  "https://crm.origincreativeagency.com///"  '),
+      "https://crm.origincreativeagency.com",
     );
     assert.equal(
       normalizeOrigin(" 'https://app.example.com/' "),
@@ -94,12 +94,12 @@ describe("CORS origin normalization, defaults, production gating & 403 rejection
   test("buildAllowedOrigins handles comma-separated values, always includes live domain, and gates localhost:5173 outside production", () => {
     const prod = buildAllowedOrigins({
       NODE_ENV: "production",
-      FRONTEND_URL: ' "https://a.example.com/" , \'https://b.example.com///\' , https://taskflow.origincreativeagency.com/ ',
+      FRONTEND_URL: ' "https://a.example.com/" , \'https://b.example.com///\' , https://crm.origincreativeagency.com/ ',
     });
     assert.deepEqual(prod.sort(), [
       "https://a.example.com",
       "https://b.example.com",
-      "https://taskflow.origincreativeagency.com",
+      "https://crm.origincreativeagency.com",
     ]);
     assert.equal(prod.includes("http://localhost:5173"), false);
 
@@ -107,7 +107,7 @@ describe("CORS origin normalization, defaults, production gating & 403 rejection
       NODE_ENV: "development",
       FRONTEND_URL: "https://staging.example.com/",
     });
-    assert.ok(dev.includes("https://taskflow.origincreativeagency.com"));
+    assert.ok(dev.includes("https://crm.origincreativeagency.com"));
     assert.ok(dev.includes("https://staging.example.com"));
     assert.ok(dev.includes("http://localhost:5173"));
   });
@@ -121,8 +121,8 @@ describe("CORS origin normalization, defaults, production gating & 403 rejection
     try {
       const a = buildAllowedOrigins({ NODE_ENV: "production", FRONTEND_URL: "" });
       const b = buildAllowedOrigins({ NODE_ENV: "production", FRONTEND_URL: "   " });
-      assert.deepEqual(a, ["https://taskflow.origincreativeagency.com"]);
-      assert.deepEqual(b, ["https://taskflow.origincreativeagency.com"]);
+      assert.deepEqual(a, ["https://crm.origincreativeagency.com"]);
+      assert.deepEqual(b, ["https://crm.origincreativeagency.com"]);
       const corsWarns = warnings.filter((w) => w.includes("[CORS_WARNING]"));
       assert.equal(corsWarns.length, 1, "Must log warning only once");
     } finally {
@@ -136,14 +136,14 @@ describe("CORS origin normalization, defaults, production gating & 403 rejection
 
     // Live domain always allowed
     const liveOpt = await request("OPTIONS", "/api/tasks", {
-      Origin: "https://taskflow.origincreativeagency.com",
+      Origin: "https://crm.origincreativeagency.com",
       "Access-Control-Request-Method": "GET",
       "Access-Control-Request-Headers": "authorization,content-type,x-workspace-id",
     });
     assert.equal(liveOpt.status, 200);
     assert.equal(
       liveOpt.headers["access-control-allow-origin"],
-      "https://taskflow.origincreativeagency.com",
+      "https://crm.origincreativeagency.com",
     );
 
     // Extra origin from comma-separated FRONTEND_URL allowed after trimming quotes/slashes
@@ -160,12 +160,12 @@ describe("CORS origin normalization, defaults, production gating & 403 rejection
     // Empty FRONTEND_URL still allows live domain
     process.env.FRONTEND_URL = "";
     const emptyLiveGet = await request("GET", "/api/dashboard/my-day", {
-      Origin: "https://taskflow.origincreativeagency.com",
+      Origin: "https://crm.origincreativeagency.com",
     });
     assert.equal(emptyLiveGet.status, 401);
     assert.equal(
       emptyLiveGet.headers["access-control-allow-origin"],
-      "https://taskflow.origincreativeagency.com",
+      "https://crm.origincreativeagency.com",
     );
 
     // localhost:5173 blocked in production with 403 (NOT 500)

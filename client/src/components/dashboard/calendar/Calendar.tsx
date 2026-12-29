@@ -1,7 +1,7 @@
 // components/dashboard/calendar/Calendar.tsx
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
-import TaskFlowCalendar from "./TaskFlowCalender";
+import CrmCalendar from "./CrmCalendar";
 import { AddTaskModal } from "../mytask/AddTaskModal";
 import { TaskDetailModal } from "../kanban/TaskDetailModal";
 import { EventModal } from "../events/EventModal";
@@ -37,21 +37,6 @@ interface CalendarTask {
   canViewParent?: boolean;
 }
 
-interface AttendanceDay {
-  date: string;
-  status: string;
-}
-
-interface LeaveEvent {
-  id: string;
-  title: string;
-  dueDate: string;
-  type: string;
-  leaveType: string;
-  userName: string;
-  initials: string;
-}
-
 export interface WorkspaceHolidayItem {
   id: string;
   holidayDate: string; // YYYY-MM-DD
@@ -61,8 +46,6 @@ export interface WorkspaceHolidayItem {
 interface WorkScheduleInfo {
   timezone: string;
   weeklyOffDays: number[];
-  missedPunchInEnabled: boolean;
-  missedPunchInTime: string;
   holidays: WorkspaceHolidayItem[];
 }
 
@@ -92,14 +75,6 @@ function isoDateToDDMMYY(isoDate: string): string {
   return `${d.padStart(2, "0")}/${m.padStart(2, "0")}/${y.slice(-2)}`;
 }
 
-function isoDateToDDMMYYYY(isoDate: string): string {
-  const clean = String(isoDate || "").split("T")[0];
-  const parts = clean.split("-");
-  if (parts.length !== 3) return isoDate;
-  const [y, m, d] = parts;
-  return `${d.padStart(2, "0")}/${m.padStart(2, "0")}/${y}`;
-}
-
 function getDefaultCalendarRange(): { start: string; end: string } {
   const now = new Date();
   const start = new Date(now.getFullYear(), now.getMonth(), -7);
@@ -117,14 +92,9 @@ export default function Calendar() {
   const [selectedUserEvent, setSelectedUserEvent] = useState<UserEvent | null>(
     null,
   );
-  const [leaveEvents, setLeaveEvents] = useState<LeaveEvent[]>([]);
-  const [attendanceDays, setAttendanceDays] = useState<AttendanceDay[]>([]);
-  const [canSeeLeaveCards, setCanSeeLeaveCards] = useState(false);
   const [workSchedule, setWorkSchedule] = useState<WorkScheduleInfo>({
     timezone: "UTC",
     weeklyOffDays: [0],
-    missedPunchInEnabled: false,
-    missedPunchInTime: "11:30",
     holidays: [],
   });
   const [isInitialLoading, setIsInitialLoading] = useState(true);
@@ -158,8 +128,6 @@ export default function Calendar() {
             weeklyOffDays: Array.isArray(d.weeklyOffDays)
               ? d.weeklyOffDays
               : [0],
-            missedPunchInEnabled: Boolean(d.missedPunchInEnabled),
-            missedPunchInTime: d.missedPunchInTime || "11:30",
             holidays: Array.isArray(d.holidays) ? d.holidays : [],
           });
         }
@@ -168,22 +136,6 @@ export default function Calendar() {
       }
     },
     [],
-  );
-
-  // Fetch attendance for a month (safe string split, zero UTC off-by-one shift)
-  const fetchAttendanceForMonth = useCallback(
-    async (_month: number, _year: number) => {
-      // Attendance removed in Origin CRM
-    },
-    [],
-  );
-
-  // Handle month change
-  const handleMonthChange = useCallback(
-    (month: number, year: number) => {
-      fetchAttendanceForMonth(month, year);
-    },
-    [fetchAttendanceForMonth],
   );
 
   // Fetch calendar events strictly for the visible date range (±7 day buffer)
@@ -198,9 +150,6 @@ export default function Calendar() {
         if (response.data.success) {
           const { tasks } = response.data.data;
           setTasks(tasks || []);
-          setLeaveEvents([]);
-          setCanSeeLeaveCards(false);
-          setAttendanceDays([]);
         }
       } catch (error) {
         console.error("Failed to fetch calendar events:", error);
@@ -294,15 +243,7 @@ export default function Calendar() {
     fetchUserEvents();
     fetchWorkSchedule();
     fetchTeams();
-    const now = new Date();
-    fetchAttendanceForMonth(now.getMonth() + 1, now.getFullYear());
-  }, [
-    fetchAllEvents,
-    fetchUserEvents,
-    fetchWorkSchedule,
-    fetchTeams,
-    fetchAttendanceForMonth,
-  ]);
+  }, [fetchAllEvents, fetchUserEvents, fetchWorkSchedule, fetchTeams]);
 
   const handleUserEventDrop = async (
     eventId: string,
@@ -469,17 +410,11 @@ export default function Calendar() {
 
   return (
     <>
-      <TaskFlowCalendar
+      <CrmCalendar
         tasks={tasks}
         userEvents={userEvents}
-        leaveEvents={leaveEvents}
-        attendanceDays={attendanceDays}
-        holidays={workSchedule.holidays}
         weeklyOffDays={workSchedule.weeklyOffDays}
-        missedPunchInEnabled={workSchedule.missedPunchInEnabled}
-        missedPunchInTime={workSchedule.missedPunchInTime}
         workspaceTimezone={workSchedule.timezone}
-        canSeeLeaveCards={canSeeLeaveCards}
         onTaskDrop={handleTaskDrop}
         onTaskClick={handleTaskClick}
         onUserEventClick={(ev) => {
@@ -492,7 +427,6 @@ export default function Calendar() {
           setEventModalOpen(true);
         }}
         onDateClick={handleDateClick}
-        onMonthChange={handleMonthChange}
         onRangeChange={handleRangeChange}
       />
       <EventModal

@@ -294,6 +294,6 @@ export async function executeWithIdempotency<T>(
 
   throw new IdempotencyConflictError(
     "error",
-    "A previous identical request timed out before finishing. To avoid creating a duplicate, please check TaskFlow with a read tool first (or supply a new idempotencyKey only after confirming it was not created).",
+    "A previous identical request timed out before finishing. To avoid creating a duplicate, please check Origin CRM with a read tool first (or supply a new idempotencyKey only after confirming it was not created).",
   );
 }

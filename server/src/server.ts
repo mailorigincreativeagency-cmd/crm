@@ -55,7 +55,7 @@ app.use(createMcpProtocolRouter());
 
 // ==================== CORS - MUST BE FIRST ====================
 const PRODUCTION_ALLOWED_ORIGINS = [
-  "https://taskflow.origincreativeagency.com",
+  "https://crm.origincreativeagency.com",
 ];
 const DEV_ALLOWED_ORIGINS = ["http://localhost:5173"];
 
@@ -86,7 +86,7 @@ export function buildAllowedOrigins(
   if (isProduction && !rawFrontendUrl && !warnedEmptyFrontendUrl) {
     warnedEmptyFrontendUrl = true;
     console.warn(
-      "[CORS_WARNING] FRONTEND_URL is empty or unset in production. Allowing default origin https://taskflow.origincreativeagency.com.",
+      "[CORS_WARNING] FRONTEND_URL is empty or unset in production. Allowing default origin https://crm.origincreativeagency.com.",
     );
   }
 

@@ -15,7 +15,7 @@ interface EmojiCategory {
   emojis: EmojiEntry[];
 }
 
-const RECENT_KEY = "taskflow_recent_emojis";
+const RECENT_KEY = "origin_crm_recent_emojis";
 const MAX_RECENT = 18;
 
 const EMOJI_CATEGORIES: EmojiCategory[] = [

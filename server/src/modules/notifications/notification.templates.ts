@@ -22,7 +22,7 @@ function buildBrandedShell(options: {
   ctaUrl?: string;
 }): string {
   const prefsUrl = buildFullUrl("/dashboard/settings?tab=notifications");
-  const safeWorkspace = escapeHtml(options.workspaceName || "TaskFlow");
+  const safeWorkspace = escapeHtml(options.workspaceName || "Origin CRM");
   const safeHeading = escapeHtml(options.heading);
   const safePreheader = options.preheader ? escapeHtml(options.preheader) : "";
 
@@ -56,7 +56,7 @@ function buildBrandedShell(options: {
         <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;width:100%;background-color:#ffffff;border:1px solid #e4e4e7;border-radius:12px;overflow:hidden;">
           <tr>
             <td style="padding:20px 28px;background-color:#0f172a;color:#ffffff;">
-              <div style="font-size:18px;font-weight:700;letter-spacing:-0.01em;">TaskFlow</div>
+              <div style="font-size:18px;font-weight:700;letter-spacing:-0.01em;">Origin CRM</div>
               <div style="margin-top:2px;font-size:12px;color:#cbd5e1;">${safeWorkspace}</div>
             </td>
           </tr>
@@ -69,7 +69,7 @@ function buildBrandedShell(options: {
           </tr>
           <tr>
             <td style="padding:16px 28px;border-top:1px solid #e4e4e7;background-color:#fafafa;font-size:12px;line-height:1.6;color:#71717a;">
-              You received this notification from <strong>${safeWorkspace}</strong> on TaskFlow.<br />
+              You received this notification from <strong>${safeWorkspace}</strong> on Origin CRM.<br />
               <a href="${escapeHtml(prefsUrl)}" style="color:#059669;text-decoration:underline;">Manage notification preferences</a>
             </td>
           </tr>
@@ -108,19 +108,19 @@ export function buildNotificationEmail(input: {
       <p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:#334155;">Hi <strong>${escapeHtml(input.recipientName || "there")}</strong>,</p>
       ${safeBody}
     `,
-    ctaLabel: input.ctaLabel || "Open in TaskFlow",
+    ctaLabel: input.ctaLabel || "Open in Origin CRM",
     ctaUrl: fullUrl,
   });
 
   const textLines = [
-    `TaskFlow (${input.workspaceName})`,
+    `Origin CRM (${input.workspaceName})`,
     "",
     `Hi ${input.recipientName || "there"},`,
     "",
     input.title,
     ...(input.body ? ["", input.body] : []),
     "",
-    `${input.ctaLabel || "Open in TaskFlow"}: ${fullUrl}`,
+    `${input.ctaLabel || "Open in Origin CRM"}: ${fullUrl}`,
     "",
     `Manage notification preferences: ${buildFullUrl("/dashboard/settings?tab=notifications")}`,
   ];
@@ -214,7 +214,7 @@ export function buildDailyDigestEmail(input: {
     sectionsText.push("");
   }
 
-  const subject = `Your TaskFlow Daily Digest — ${input.items.length} update${input.items.length === 1 ? "" : "s"} (${input.localDate})`;
+  const subject = `Your Origin CRM Daily Digest — ${input.items.length} update${input.items.length === 1 ? "" : "s"} (${input.localDate})`;
   const htmlBody = buildBrandedShell({
     workspaceName: input.workspaceName,
     heading: `Daily Digest (${input.localDate})`,
@@ -230,7 +230,7 @@ export function buildDailyDigestEmail(input: {
   });
 
   const textBody = [
-    `TaskFlow Daily Digest (${input.workspaceName} — ${input.localDate})`,
+    `Origin CRM Daily Digest (${input.workspaceName} — ${input.localDate})`,
     "",
     `Hi ${input.recipientName || "there"}, here are your ${input.items.length} recent updates:`,
     "",

@@ -1,4 +1,4 @@
-const PENDING_REDIRECT_KEY = "taskflow_post_login_redirect";
+const PENDING_REDIRECT_KEY = "origin_crm_post_login_redirect";
 
 function isSafeDashboardPath(raw?: string | null): boolean {
   if (!raw) return false;

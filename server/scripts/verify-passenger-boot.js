@@ -83,7 +83,7 @@ async function runCheck({ label, extraEnv, expectWellKnownStatus }) {
     ...process.env,
     NODE_ENV: "production",
     PORT: String(port),
-    FRONTEND_URL: "https://taskflow.origincreativeagency.com",
+    FRONTEND_URL: "https://crm.origincreativeagency.com",
     JWT_SECRET: process.env.JWT_SECRET || "release-check-jwt-secret",
     JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || "release-check-refresh-secret",
     DB_HOST: process.env.DB_HOST || "127.0.0.1",
@@ -115,20 +115,20 @@ async function runCheck({ label, extraEnv, expectWellKnownStatus }) {
     const opt = await fetch(`${baseUrl}/api/auth/login`, {
       method: "OPTIONS",
       headers: {
-        Origin: "https://taskflow.origincreativeagency.com",
+        Origin: "https://crm.origincreativeagency.com",
         "Access-Control-Request-Method": "POST",
         "Access-Control-Request-Headers": "content-type,authorization",
       },
     });
     const myDay = await fetch(`${baseUrl}/api/dashboard/my-day`, {
-      headers: { Origin: "https://taskflow.origincreativeagency.com" },
+      headers: { Origin: "https://crm.origincreativeagency.com" },
     });
     const evil = await fetch(`${baseUrl}/api/tasks`, {
       headers: { Origin: "https://evil.example" },
     });
     const wk = await fetch(`${baseUrl}/.well-known/oauth-protected-resource`);
 
-    if (opt.status !== 200 || opt.headers.get("access-control-allow-origin") !== "https://taskflow.origincreativeagency.com") {
+    if (opt.status !== 200 || opt.headers.get("access-control-allow-origin") !== "https://crm.origincreativeagency.com") {
       throw new Error(`${label}: OPTIONS live origin failed (${opt.status})`);
     }
     if (myDay.status !== 401) {
@@ -169,7 +169,7 @@ async function runCheck({ label, extraEnv, expectWellKnownStatus }) {
     label: "MCP_ENABLED=true",
     extraEnv: {
       MCP_ENABLED: "true",
-      MCP_API_BASE_URL: "https://taskflowapi.origincreativeagency.com",
+      MCP_API_BASE_URL: "https://crmapi.origincreativeagency.com",
     },
     expectWellKnownStatus: 200,
   });

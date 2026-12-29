@@ -358,7 +358,7 @@ export class EmailService {
       recipientEmail: email,
       recipientName: name,
       kind: "auth.email_verification",
-      subject: "Verify your email - Taskflow",
+      subject: "Verify your email - Origin CRM",
       htmlBody: `
         <h1>Welcome, ${name}!</h1>
         <p>Click the link below to verify your email:</p>
@@ -383,7 +383,7 @@ export class EmailService {
       recipientEmail: email,
       recipientName: name,
       kind: "auth.password_reset",
-      subject: "Reset your password - Taskflow",
+      subject: "Reset your password - Origin CRM",
       htmlBody: `
         <h1>Reset Your Password</h1>
         <p>Hi ${name},</p>
@@ -396,11 +396,11 @@ export class EmailService {
   }
 
   buildWelcomeEmail(name: string): { subject: string; htmlBody: string } {
-    const loginLink = `${config.frontendUrl}/login`;
+    const loginLink = `${config.frontendUrl}/signin`;
     return {
-      subject: "Welcome to Taskflow! 🎉",
+      subject: "Welcome to Origin CRM! 🎉",
       htmlBody: `
-        <h1>Welcome to Taskflow, ${name}!</h1>
+        <h1>Welcome to Origin CRM, ${name}!</h1>
         <p>Your email has been verified successfully.</p>
         <a href="${loginLink}">Go to Dashboard</a>
       `,
@@ -431,7 +431,7 @@ export class EmailService {
     workspaceName: string,
     meta?: { workspaceId?: string | null; senderId?: string | null; userId?: string | null },
   ): Promise<void> {
-    const loginLink = `${config.frontendUrl}/login`;
+    const loginLink = `${config.frontendUrl}/signin`;
 
     const htmlBody = `
       <!DOCTYPE html>
@@ -595,7 +595,7 @@ export class EmailService {
       <body>
         <div class="container">
           <div class="header">
-            <h1>🚀 Welcome to Taskflow!</h1>
+            <h1>🚀 Welcome to Origin CRM!</h1>
             <p>You've been onboarded to ${workspaceName}</p>
           </div>
           
@@ -604,7 +604,7 @@ export class EmailService {
               Hi <strong>${name}</strong>,
             </p>
             <p>
-              Great news! You've been added to the <strong>${workspaceName}</strong> workspace on Taskflow. 
+              Great news! You've been added to the <strong>${workspaceName}</strong> workspace on Origin CRM. 
               Your account has been created and you can start collaborating with your team right away.
             </p>
 
@@ -626,7 +626,7 @@ export class EmailService {
 
             <div style="text-align: center;">
               <a href="${loginLink}" class="cta-button">
-                Sign In to Taskflow
+                Sign In to Origin CRM
               </a>
             </div>
 
@@ -634,7 +634,7 @@ export class EmailService {
               <h3>📋 Getting Started</h3>
               <div class="step-item">
                 <div class="step-number">1</div>
-                <div class="step-text">Click the <strong>"Sign In to Taskflow"</strong> button above</div>
+                <div class="step-text">Click the <strong>"Sign In to Origin CRM"</strong> button above</div>
               </div>
               <div class="step-item">
                 <div class="step-number">2</div>
@@ -655,8 +655,8 @@ export class EmailService {
             </p>
 
             <div class="footer">
-              <p>© ${new Date().getFullYear()} Taskflow. All rights reserved.</p>
-              <p>This email was sent because an administrator created an account for you on Taskflow.</p>
+              <p>© ${new Date().getFullYear()} Origin CRM. All rights reserved.</p>
+              <p>This email was sent because an administrator created an account for you on Origin CRM.</p>
             </div>
           </div>
         </div>
@@ -672,7 +672,7 @@ export class EmailService {
       recipientEmail: email,
       recipientName: name,
       kind: "user.onboarding",
-      subject: `🎉 Welcome to Taskflow - You've been onboarded to ${workspaceName}!`,
+      subject: `🎉 Welcome to Origin CRM - You've been onboarded to ${workspaceName}!`,
       htmlBody,
     });
   }
@@ -755,7 +755,7 @@ export class EmailService {
         <div class="container">
           <div class="header">
             <h1>📋 New Task Assigned</h1>
-            <p>${workspaceName} - Taskflow</p>
+            <p>${workspaceName} - Origin CRM</p>
           </div>
           <div class="content">
             <p>Hi <strong>${name}</strong>,</p>
@@ -784,8 +784,8 @@ export class EmailService {
             </div>
           </div>
           <div class="footer">
-            <p>© ${new Date().getFullYear()} Taskflow. All rights reserved.</p>
-            <p>You received this email because a task was assigned to you on Taskflow.</p>
+            <p>© ${new Date().getFullYear()} Origin CRM. All rights reserved.</p>
+            <p>You received this email because a task was assigned to you on Origin CRM.</p>
           </div>
         </div>
       </body>

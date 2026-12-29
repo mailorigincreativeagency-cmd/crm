@@ -42,7 +42,7 @@ export class McpOAuthController {
       authorization_servers: [apiBase],
       bearer_methods_supported: ["header"],
       scopes_supported: getSupportedScopes(),
-      resource_name: "TaskFlow MCP",
+      resource_name: "Origin CRM MCP",
     });
   }
 

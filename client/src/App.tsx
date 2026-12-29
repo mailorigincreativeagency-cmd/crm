@@ -42,7 +42,7 @@ const Mytasks = lazy(() => import("./components/dashboard/mytask/Mytasks"));
 const KanbanBoard = lazy(
   () => import("./components/dashboard/kanban/KanbanBoard"),
 );
-const TaskFlowCalendar = lazy(
+const CrmCalendar = lazy(
   () => import("./components/dashboard/calendar/Calendar"),
 );
 const AnalyticsReport = lazy(
@@ -182,7 +182,7 @@ export default function App() {
               path="calendar"
               element={
                 <Suspense fallback={<CalendarLoader />}>
-                  <TaskFlowCalendar />
+                  <CrmCalendar />
                 </Suspense>
               }
             />

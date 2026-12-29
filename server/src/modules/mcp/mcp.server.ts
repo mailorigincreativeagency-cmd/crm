@@ -50,7 +50,7 @@ export async function handleMcpRequest(
       id: null,
       error: {
         code: -32000,
-        message: "TaskFlow MCP integration is currently disabled.",
+        message: "Origin CRM MCP integration is currently disabled.",
       },
     });
     return;
@@ -152,7 +152,7 @@ export async function handleMcpRequest(
 
   const server = new McpServer(
     {
-      name: "taskflow-mcp",
+      name: "origin-crm-mcp",
       version: "1.0.0",
     },
     {

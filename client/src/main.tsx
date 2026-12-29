@@ -13,7 +13,7 @@ createRoot(document.getElementById("root")!).render(
       attribute="class"
       defaultTheme="light"
       enableSystem
-      storageKey="taskflow-theme"
+      storageKey="origin-crm-theme"
       disableTransitionOnChange
     >
       <AuthInitializer>

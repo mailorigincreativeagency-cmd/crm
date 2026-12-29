@@ -32,7 +32,7 @@ export const config = {
         user: "test@example.test",
         pass: "test-smtp-pass-disabled",
         fromEmail: "noreply@example.test",
-        fromName: "Taskflow Test",
+        fromName: "Origin CRM Test",
         sendDelayMs: 0,
         maxPerHour: 100,
       }
@@ -46,7 +46,7 @@ export const config = {
         user: process.env.SMTP_USER || "",
         pass: process.env.SMTP_PASS || "",
         fromEmail: process.env.MAIL_FROM_EMAIL || "",
-        fromName: process.env.MAIL_FROM_NAME || "Taskflow",
+        fromName: process.env.MAIL_FROM_NAME || "Origin CRM",
         sendDelayMs:
           process.env.MAIL_SEND_DELAY_MS !== undefined &&
           Number.isFinite(Number(process.env.MAIL_SEND_DELAY_MS))

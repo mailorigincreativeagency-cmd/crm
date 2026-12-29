@@ -9,7 +9,7 @@ export interface PricingPlan {
 }
 
 export const SITE_CONFIG = {
-  brand: "Taskflow",
+  brand: "Origin CRM",
   whatsapp: "7428633223", // country code + number, no + or spaces
   email: "hello@yourdomain.com",
   byline: "Built by Origin Creative Agency",

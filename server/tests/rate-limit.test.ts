@@ -26,7 +26,7 @@ function buildTestApp() {
   testApp.use(express.json());
   testApp.use((req, res, next) => {
     if (req.method === "OPTIONS") {
-      res.setHeader("Access-Control-Allow-Origin", "https://taskflow.example.test");
+      res.setHeader("Access-Control-Allow-Origin", "https://origin-crm.example.test");
       res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
       res.setHeader("Access-Control-Allow-Headers", "Authorization,Content-Type,x-workspace-id");
     }
