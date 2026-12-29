@@ -56,6 +56,7 @@ import {
 import { LeadFormDialog } from "./LeadsPage";
 import { CrmActivitiesTimeline } from "./CrmActivitiesTimeline";
 import { CrmFollowUpsPanel } from "./CrmFollowUpsPanel";
+import { CrmConsentPanel } from "./CrmConsentPanel";
 
 export default function LeadDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -371,6 +372,16 @@ export default function LeadDetailPage() {
               </div>
             </dl>
           </SurfaceCard>
+
+          <CrmConsentPanel
+            entityType="LEAD"
+            entityId={lead.id}
+            consentStatus={lead.consentStatus}
+            dndCall={lead.dndCall}
+            dndWhatsapp={lead.dndWhatsapp}
+            dndEmail={lead.dndEmail}
+            onUpdated={load}
+          />
 
           <CrmFollowUpsPanel
             entityType="LEAD"

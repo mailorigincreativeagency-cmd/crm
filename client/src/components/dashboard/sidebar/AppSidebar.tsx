@@ -46,6 +46,7 @@ import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { useAuthStore, useIsHydrated, useNotificationStore } from "@/stores";
+import { useCrmConfig } from "@/hooks/useCrmConfig";
 import { cn } from "@/lib/utils";
 
 interface NavItem {
@@ -162,6 +163,12 @@ const Admin: NavItem[] = [
     permission: "activity_logs",
   },
   {
+    title: "CRM Setup",
+    url: "setup",
+    icon: Settings,
+    permission: "role_management",
+  },
+  {
     title: "Email Queue",
     url: "email-queue",
     icon: Mail,
@@ -214,6 +221,15 @@ export function AppSidebar() {
   const logout = useAuthStore((state) => state.logout);
   const unreadCount = useNotificationStore((state) => state.unreadCount);
   const resetNotifications = useNotificationStore((state) => state.reset);
+  const { terminology } = useCrmConfig();
+
+  const crmTitleFor = (url: string, fallback: string) => {
+    if (url === "leads") return terminology.leads;
+    if (url === "pipeline") return terminology.pipeline;
+    if (url === "companies") return terminology.companies;
+    if (url === "contacts") return terminology.contacts;
+    return fallback;
+  };
 
   const userName = user?.name || "";
   const userEmail = user?.email || "";
@@ -231,7 +247,14 @@ export function AppSidebar() {
       : items.filter((item) => !item.permission);
 
   const groups = [
-    { key: "crm", label: "CRM", items: filterByPermission(CrmNav) },
+    {
+      key: "crm",
+      label: "CRM",
+      items: filterByPermission(CrmNav).map((item) => ({
+        ...item,
+        title: crmTitleFor(item.url, item.title),
+      })),
+    },
     { key: "workspace", label: "Workspace", items: filterByPermission(WorkspaceNav) },
     { key: "team", label: "Communication & Teams", items: filterByPermission(TeamNav) },
     { key: "admin", label: "Administration", items: filterByPermission(Admin) },

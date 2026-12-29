@@ -16,6 +16,7 @@ import {
   companies,
   contacts,
   crmActivities,
+  crmConsentLogs,
   deals,
   leads,
   pipelineStages,
@@ -23,19 +24,106 @@ import {
   tasks,
   users,
   workspaceMembers,
+  workspaces,
 } from "../../db/schema";
 import { AppError } from "../../utils/AppError";
 import { ActivityService } from "../activity/activity.service";
+import { isAdminRoleName } from "../roles/access-guards";
+import {
+  VERTICAL_PRESETS,
+  isValidVerticalType,
+  normalizeEmail,
+  normalizePhoneDigits,
+  type VerticalType,
+} from "./crm.verticals";
 
 const activityService = new ActivityService();
+
+export type CrmScopeLevel = "ALL" | "TEAM" | "OWN";
 
 export type CrmActor = {
   id: string;
   workspaceId: string;
+  role?: string;
+  permissions?: string[];
+  teamId?: string | null;
   ipAddress?: string;
 };
 
 export type CrmActivityEntityType = "LEAD" | "COMPANY" | "CONTACT" | "DEAL";
+export type CrmConsentEntityType = "LEAD" | "CONTACT";
+
+export function resolveCrmScopeLevel(actor: CrmActor): CrmScopeLevel {
+  const perms = actor.permissions ?? [];
+  if (
+    isAdminRoleName(actor.role) ||
+    perms.includes("crm_scope_all") ||
+    perms.includes("user_management")
+  ) {
+    return "ALL";
+  }
+  if (perms.includes("crm_scope_team")) {
+    return "TEAM";
+  }
+  return "OWN";
+}
+
+async function getAllowedOwnerIds(
+  actor: CrmActor,
+): Promise<{ level: CrmScopeLevel; ownerIds: string[] | null }> {
+  const level = resolveCrmScopeLevel(actor);
+  if (level === "ALL") {
+    return { level, ownerIds: null };
+  }
+  if (level === "TEAM" && actor.teamId) {
+    const members = await db
+      .select({ userId: workspaceMembers.userId })
+      .from(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, actor.workspaceId),
+          eq(workspaceMembers.teamId, actor.teamId),
+        ),
+      );
+    const ids = Array.from(new Set([actor.id, ...members.map((m) => m.userId)]));
+    return { level, ownerIds: ids };
+  }
+  return { level, ownerIds: [actor.id] };
+}
+
+function scopeConditionForOwner(
+  ownerColumn: any,
+  ownerIds: string[] | null,
+): SQL | null {
+  if (ownerIds === null) return null;
+  if (ownerIds.length === 1) return eq(ownerColumn, ownerIds[0]);
+  return inArray(ownerColumn, ownerIds);
+}
+
+function isOwnerInScope(
+  ownerId: string | null | undefined,
+  ownerIds: string[] | null,
+): boolean {
+  if (ownerIds === null) return true;
+  if (!ownerId) return false;
+  return ownerIds.includes(ownerId);
+}
+
+async function assertOwnerInActorScope(
+  actor: CrmActor,
+  targetOwnerId?: string | null,
+) {
+  if (!targetOwnerId) return;
+  await assertWorkspaceMember(actor.workspaceId, targetOwnerId);
+  const { ownerIds } = await getAllowedOwnerIds(actor);
+  if (ownerIds !== null && !ownerIds.includes(targetOwnerId)) {
+    throw new AppError(
+      "You cannot assign records to a user outside your visibility scope.",
+      403,
+      "OWNER_OUT_OF_SCOPE",
+    );
+  }
+}
 
 function clampPagination(rawPage?: unknown, rawPageSize?: unknown) {
   const page = Math.max(1, parseInt(String(rawPage ?? 1), 10) || 1);
@@ -212,11 +300,13 @@ async function fetchContactMap(
   );
 }
 
-async function assertEntityExists(
-  workspaceId: string,
+async function assertEntityInScope(
+  actor: CrmActor,
   entityType: CrmActivityEntityType,
   entityId: string,
 ) {
+  const { ownerIds } = await getAllowedOwnerIds(actor);
+
   if (entityType === "LEAD") {
     const [row] = await db
       .select({
@@ -226,9 +316,13 @@ async function assertEntityExists(
         companyId: leads.convertedCompanyId,
       })
       .from(leads)
-      .where(and(eq(leads.workspaceId, workspaceId), eq(leads.id, entityId)))
+      .where(
+        and(eq(leads.workspaceId, actor.workspaceId), eq(leads.id, entityId)),
+      )
       .limit(1);
-    if (!row) throw new AppError("Lead not found.", 404, "LEAD_NOT_FOUND");
+    if (!row || !isOwnerInScope(row.ownerId, ownerIds)) {
+      throw new AppError("Lead not found.", 404, "LEAD_NOT_FOUND");
+    }
     return row;
   }
   if (entityType === "COMPANY") {
@@ -240,10 +334,13 @@ async function assertEntityExists(
       })
       .from(companies)
       .where(
-        and(eq(companies.workspaceId, workspaceId), eq(companies.id, entityId)),
+        and(
+          eq(companies.workspaceId, actor.workspaceId),
+          eq(companies.id, entityId),
+        ),
       )
       .limit(1);
-    if (!row) {
+    if (!row || !isOwnerInScope(row.ownerId, ownerIds)) {
       throw new AppError("Company not found.", 404, "COMPANY_NOT_FOUND");
     }
     return { ...row, companyId: row.id };
@@ -257,9 +354,13 @@ async function assertEntityExists(
         companyId: deals.companyId,
       })
       .from(deals)
-      .where(and(eq(deals.workspaceId, workspaceId), eq(deals.id, entityId)))
+      .where(
+        and(eq(deals.workspaceId, actor.workspaceId), eq(deals.id, entityId)),
+      )
       .limit(1);
-    if (!row) throw new AppError("Deal not found.", 404, "DEAL_NOT_FOUND");
+    if (!row || !isOwnerInScope(row.ownerId, ownerIds)) {
+      throw new AppError("Deal not found.", 404, "DEAL_NOT_FOUND");
+    }
     return row;
   }
   const [row] = await db
@@ -272,10 +373,13 @@ async function assertEntityExists(
     })
     .from(contacts)
     .where(
-      and(eq(contacts.workspaceId, workspaceId), eq(contacts.id, entityId)),
+      and(
+        eq(contacts.workspaceId, actor.workspaceId),
+        eq(contacts.id, entityId),
+      ),
     )
     .limit(1);
-  if (!row) {
+  if (!row || !isOwnerInScope(row.ownerId, ownerIds)) {
     throw new AppError("Contact not found.", 404, "CONTACT_NOT_FOUND");
   }
   return {
@@ -296,10 +400,182 @@ function splitFullName(fullName: string): {
   return { firstName: parts[0], lastName: parts.slice(1).join(" ") };
 }
 
+function parseJsonArray(val: unknown): string[] | null {
+  if (Array.isArray(val)) return val.map(String);
+  if (typeof val === "string") {
+    try {
+      const parsed = JSON.parse(val);
+      return Array.isArray(parsed) ? parsed.map(String) : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function parseJsonObject<T>(val: unknown): T | null {
+  if (val && typeof val === "object" && !Array.isArray(val)) return val as T;
+  if (typeof val === "string") {
+    try {
+      const parsed = JSON.parse(val);
+      return parsed && typeof parsed === "object" ? (parsed as T) : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export class CrmService {
+  // ==================== WORKSPACE VERTICAL SETUP ====================
+  async getWorkspaceSetup(workspaceId: string) {
+    const [ws] = await db
+      .select({
+        id: workspaces.id,
+        name: workspaces.name,
+        verticalType: workspaces.verticalType,
+        terminologyJson: workspaces.terminologyJson,
+        servicesJson: workspaces.servicesJson,
+        setupCompletedAt: workspaces.setupCompletedAt,
+      })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .limit(1);
+
+    if (!ws) {
+      throw new AppError("Workspace not found.", 404, "WORKSPACE_NOT_FOUND");
+    }
+
+    const verticalType: VerticalType = isValidVerticalType(ws.verticalType)
+      ? ws.verticalType
+      : "SALES";
+    const preset = VERTICAL_PRESETS[verticalType];
+    const customTerminology = parseJsonObject<Record<string, string>>(
+      ws.terminologyJson,
+    );
+    const customServices = parseJsonArray(ws.servicesJson);
+
+    return {
+      workspaceId: ws.id,
+      workspaceName: ws.name,
+      verticalType,
+      terminology: { ...preset.terminology, ...(customTerminology ?? {}) },
+      services:
+        customServices && customServices.length > 0
+          ? customServices
+          : preset.defaultServices,
+      setupCompletedAt: ws.setupCompletedAt,
+      presets: VERTICAL_PRESETS,
+    };
+  }
+
+  async updateWorkspaceSetup(
+    actor: CrmActor,
+    data: {
+      verticalType: VerticalType;
+      services?: string[];
+      applyDefaultStages?: boolean;
+    },
+  ) {
+    const preset = VERTICAL_PRESETS[data.verticalType];
+    const servicesList =
+      data.services && data.services.length > 0
+        ? Array.from(new Set(data.services.map((s) => s.trim()).filter(Boolean)))
+        : preset.defaultServices;
+
+    await db.transaction(async (tx) => {
+      await tx
+        .update(workspaces)
+        .set({
+          verticalType: data.verticalType,
+          terminologyJson: preset.terminology,
+          servicesJson: servicesList,
+          setupCompletedAt: new Date(),
+        })
+        .where(eq(workspaces.id, actor.workspaceId));
+
+      if (data.applyDefaultStages) {
+        const [{ dealCount }] = await tx
+          .select({ dealCount: count() })
+          .from(deals)
+          .where(eq(deals.workspaceId, actor.workspaceId));
+
+        if (Number(dealCount ?? 0) === 0) {
+          await tx
+            .delete(pipelineStages)
+            .where(eq(pipelineStages.workspaceId, actor.workspaceId));
+          await tx.insert(pipelineStages).values(
+            preset.defaultStages.map((s, idx) => ({
+              id: uuidv4(),
+              workspaceId: actor.workspaceId,
+              name: s.name,
+              color: s.color,
+              position: idx,
+              isWon: s.isWon,
+              isLost: s.isLost,
+              isActive: true,
+            })),
+          );
+        } else {
+          // Non-destructive: add missing preset stage names at the end
+          const existing = await tx
+            .select({
+              name: pipelineStages.name,
+              position: pipelineStages.position,
+            })
+            .from(pipelineStages)
+            .where(eq(pipelineStages.workspaceId, actor.workspaceId));
+          const names = new Set(existing.map((e) => e.name.toLowerCase()));
+          let nextPos =
+            existing.reduce((m, e) => Math.max(m, e.position), -1) + 1;
+          for (const s of preset.defaultStages) {
+            if (!names.has(s.name.toLowerCase())) {
+              await tx.insert(pipelineStages).values({
+                id: uuidv4(),
+                workspaceId: actor.workspaceId,
+                name: s.name,
+                color: s.color,
+                position: nextPos++,
+                isWon: s.isWon,
+                isLost: s.isLost,
+                isActive: true,
+              });
+            }
+          }
+        }
+      }
+    });
+
+    await activityService.logActivity({
+      userId: actor.id,
+      workspaceId: actor.workspaceId,
+      action: "Update",
+      actionTitle: `Updated CRM vertical setup to ${preset.label}`,
+      entityType: "workspace",
+      entityId: actor.workspaceId,
+      details: {
+        verticalType: data.verticalType,
+        applyDefaultStages: Boolean(data.applyDefaultStages),
+      },
+      ipAddress: actor.ipAddress,
+    });
+
+    return this.getWorkspaceSetup(actor.workspaceId);
+  }
+
   // ==================== OWNERS ====================
-  async listOwners(workspaceId: string) {
-    const rows = await db
+  async listOwners(actor: CrmActor) {
+    const { ownerIds } = await getAllowedOwnerIds(actor);
+    const conditions: SQL[] = [
+      eq(workspaceMembers.workspaceId, actor.workspaceId),
+      eq(users.userType, "INTERNAL"),
+      eq(users.isActive, "Active"),
+    ];
+    if (ownerIds !== null) {
+      conditions.push(inArray(users.id, ownerIds));
+    }
+
+    return db
       .select({
         id: users.id,
         name: users.name,
@@ -308,19 +584,12 @@ export class CrmService {
       })
       .from(workspaceMembers)
       .innerJoin(users, eq(workspaceMembers.userId, users.id))
-      .where(
-        and(
-          eq(workspaceMembers.workspaceId, workspaceId),
-          eq(users.userType, "INTERNAL"),
-          eq(users.isActive, "Active"),
-        ),
-      );
-    return rows;
+      .where(and(...conditions));
   }
 
   // ==================== LEADS ====================
   async listLeads(
-    workspaceId: string,
+    actor: CrmActor,
     query: {
       search?: string;
       status?: string;
@@ -334,7 +603,11 @@ export class CrmService {
       query.page,
       query.pageSize,
     );
-    const conditions: SQL[] = [eq(leads.workspaceId, workspaceId)];
+    const { ownerIds } = await getAllowedOwnerIds(actor);
+    const conditions: SQL[] = [eq(leads.workspaceId, actor.workspaceId)];
+
+    const scopeCond = scopeConditionForOwner(leads.ownerId, ownerIds);
+    if (scopeCond) conditions.push(scopeCond);
 
     if (query.status && query.status !== "ALL") {
       conditions.push(eq(leads.status, query.status as any));
@@ -343,20 +616,33 @@ export class CrmService {
       conditions.push(eq(leads.source, query.source as any));
     }
     if (query.ownerId && query.ownerId !== "ALL") {
+      if (ownerIds !== null && !ownerIds.includes(query.ownerId)) {
+        return { items: [], total: 0, page, pageSize };
+      }
       conditions.push(eq(leads.ownerId, query.ownerId));
     }
     if (query.search && query.search.trim()) {
-      const pattern = `%${escapeLike(query.search.trim())}%`;
-      conditions.push(
-        or(
-          like(leads.fullName, pattern),
-          like(leads.companyName, pattern),
-          like(leads.email, pattern),
-          like(leads.phone, pattern),
-          like(leads.city, pattern),
-          like(leads.service, pattern),
-        )!,
-      );
+      const trimmed = query.search.trim();
+      const pattern = `%${escapeLike(trimmed)}%`;
+      const normEmail = normalizeEmail(trimmed);
+      const normDigits = normalizePhoneDigits(trimmed);
+      const searchConds: SQL[] = [
+        like(leads.fullName, pattern),
+        like(leads.companyName, pattern),
+        like(leads.email, pattern),
+        like(leads.phone, pattern),
+        like(leads.city, pattern),
+        like(leads.service, pattern),
+      ];
+      if (normEmail) {
+        searchConds.push(like(leads.emailNorm, `%${escapeLike(normEmail)}%`));
+      }
+      if (normDigits && normDigits.length >= 4) {
+        searchConds.push(
+          like(leads.phoneDigits, `%${escapeLike(normDigits)}%`),
+        );
+      }
+      conditions.push(or(...searchConds)!);
     }
 
     const whereClause = and(...conditions);
@@ -386,13 +672,16 @@ export class CrmService {
     };
   }
 
-  async getLeadById(workspaceId: string, id: string) {
+  async getLeadById(actor: CrmActor, id: string) {
+    const { ownerIds } = await getAllowedOwnerIds(actor);
     const [row] = await db
       .select()
       .from(leads)
-      .where(and(eq(leads.workspaceId, workspaceId), eq(leads.id, id)))
+      .where(and(eq(leads.workspaceId, actor.workspaceId), eq(leads.id, id)))
       .limit(1);
-    if (!row) throw new AppError("Lead not found.", 404, "LEAD_NOT_FOUND");
+    if (!row || !isOwnerInScope(row.ownerId, ownerIds)) {
+      throw new AppError("Lead not found.", 404, "LEAD_NOT_FOUND");
+    }
     const userMap = await fetchUserMap([row.ownerId, row.createdById]);
     return {
       ...row,
@@ -402,20 +691,34 @@ export class CrmService {
   }
 
   async createLead(actor: CrmActor, data: any) {
-    await assertWorkspaceMember(actor.workspaceId, data.ownerId);
+    await assertOwnerInActorScope(actor, data.ownerId);
     const id = uuidv4();
+    const hasConsentUpdate =
+      data.consentStatus !== undefined ||
+      data.dndCall !== undefined ||
+      data.dndWhatsapp !== undefined ||
+      data.dndEmail !== undefined;
+
     await db.insert(leads).values({
       id,
       workspaceId: actor.workspaceId,
       fullName: data.fullName,
       companyName: data.companyName ?? null,
       email: data.email ?? null,
+      emailNorm: normalizeEmail(data.email),
       phone: data.phone ?? null,
+      phoneDigits: normalizePhoneDigits(data.phone),
       city: data.city ?? null,
       service: data.service ?? null,
       budget: toDecimalString(data.budget),
       source: data.source ?? "OTHER",
       status: data.status ?? "NEW",
+      consentStatus: data.consentStatus ?? "UNKNOWN",
+      dndCall: Boolean(data.dndCall),
+      dndWhatsapp: Boolean(data.dndWhatsapp),
+      dndEmail: Boolean(data.dndEmail),
+      consentSource: data.consentSource ?? null,
+      consentUpdatedAt: hasConsentUpdate ? new Date() : null,
       notes: data.notes ?? null,
       ownerId: data.ownerId ?? actor.id,
       createdById: actor.id,
@@ -431,13 +734,13 @@ export class CrmService {
       ipAddress: actor.ipAddress,
     });
 
-    return this.getLeadById(actor.workspaceId, id);
+    return this.getLeadById(actor, id);
   }
 
   async updateLead(actor: CrmActor, id: string, data: any) {
-    const existing = await this.getLeadById(actor.workspaceId, id);
+    const existing = await this.getLeadById(actor, id);
     if (data.ownerId !== undefined) {
-      await assertWorkspaceMember(actor.workspaceId, data.ownerId);
+      await assertOwnerInActorScope(actor, data.ownerId);
     }
 
     const patch: Record<string, any> = {};
@@ -450,12 +753,29 @@ export class CrmService {
       "service",
       "source",
       "status",
+      "consentStatus",
+      "dndCall",
+      "dndWhatsapp",
+      "dndEmail",
+      "consentSource",
       "notes",
       "ownerId",
     ]) {
       if (data[key] !== undefined) patch[key] = data[key];
     }
+    if (data.email !== undefined) patch.emailNorm = normalizeEmail(data.email);
+    if (data.phone !== undefined) {
+      patch.phoneDigits = normalizePhoneDigits(data.phone);
+    }
     if (data.budget !== undefined) patch.budget = toDecimalString(data.budget);
+    if (
+      data.consentStatus !== undefined ||
+      data.dndCall !== undefined ||
+      data.dndWhatsapp !== undefined ||
+      data.dndEmail !== undefined
+    ) {
+      patch.consentUpdatedAt = new Date();
+    }
 
     await db
       .update(leads)
@@ -473,11 +793,11 @@ export class CrmService {
       ipAddress: actor.ipAddress,
     });
 
-    return this.getLeadById(actor.workspaceId, id);
+    return this.getLeadById(actor, id);
   }
 
   async deleteLead(actor: CrmActor, id: string) {
-    const existing = await this.getLeadById(actor.workspaceId, id);
+    const existing = await this.getLeadById(actor, id);
     await db.transaction(async (tx) => {
       await tx
         .delete(crmActivities)
@@ -486,6 +806,15 @@ export class CrmService {
             eq(crmActivities.workspaceId, actor.workspaceId),
             eq(crmActivities.entityType, "LEAD"),
             eq(crmActivities.entityId, id),
+          ),
+        );
+      await tx
+        .delete(crmConsentLogs)
+        .where(
+          and(
+            eq(crmConsentLogs.workspaceId, actor.workspaceId),
+            eq(crmConsentLogs.entityType, "LEAD"),
+            eq(crmConsentLogs.entityId, id),
           ),
         );
       await tx
@@ -505,7 +834,7 @@ export class CrmService {
   }
 
   async convertLead(actor: CrmActor, id: string, data: any) {
-    const lead = await this.getLeadById(actor.workspaceId, id);
+    const lead = await this.getLeadById(actor, id);
     if (lead.status === "CONVERTED" || lead.convertedAt) {
       throw new AppError(
         "This lead has already been converted.",
@@ -519,7 +848,6 @@ export class CrmService {
       let contactId: string | null = null;
       let dealId: string | null = null;
 
-      // 1. Company (link existing or create new)
       if (data.existingCompanyId) {
         const comp = await assertWorkspaceCompany(
           actor.workspaceId,
@@ -547,7 +875,6 @@ export class CrmService {
         });
       }
 
-      // 2. Contact
       if (data.createContact) {
         contactId = uuidv4();
         const { firstName, lastName } = splitFullName(lead.fullName);
@@ -558,8 +885,16 @@ export class CrmService {
           firstName,
           lastName,
           email: lead.email ?? null,
+          emailNorm: normalizeEmail(lead.email),
           phone: lead.phone ?? null,
+          phoneDigits: normalizePhoneDigits(lead.phone),
           city: lead.city ?? null,
+          consentStatus: lead.consentStatus ?? "UNKNOWN",
+          dndCall: Boolean(lead.dndCall),
+          dndWhatsapp: Boolean(lead.dndWhatsapp),
+          dndEmail: Boolean(lead.dndEmail),
+          consentSource: lead.consentSource ?? null,
+          consentUpdatedAt: lead.consentUpdatedAt ?? null,
           isPrimary: Boolean(companyId),
           isClientVisible: false,
           ownerId: lead.ownerId ?? actor.id,
@@ -567,7 +902,6 @@ export class CrmService {
         });
       }
 
-      // 3. Deal (optional)
       if (data.createDeal) {
         let stage: any = null;
         if (data.stageId) {
@@ -685,14 +1019,14 @@ export class CrmService {
     });
 
     return {
-      lead: await this.getLeadById(actor.workspaceId, id),
+      lead: await this.getLeadById(actor, id),
       ...result,
     };
   }
 
   // ==================== COMPANIES ====================
   async listCompanies(
-    workspaceId: string,
+    actor: CrmActor,
     query: {
       search?: string;
       status?: string;
@@ -705,12 +1039,19 @@ export class CrmService {
       query.page,
       query.pageSize,
     );
-    const conditions: SQL[] = [eq(companies.workspaceId, workspaceId)];
+    const { ownerIds } = await getAllowedOwnerIds(actor);
+    const conditions: SQL[] = [eq(companies.workspaceId, actor.workspaceId)];
+
+    const scopeCond = scopeConditionForOwner(companies.ownerId, ownerIds);
+    if (scopeCond) conditions.push(scopeCond);
 
     if (query.status && query.status !== "ALL") {
       conditions.push(eq(companies.status, query.status as any));
     }
     if (query.ownerId && query.ownerId !== "ALL") {
+      if (ownerIds !== null && !ownerIds.includes(query.ownerId)) {
+        return { items: [], total: 0, page, pageSize };
+      }
       conditions.push(eq(companies.ownerId, query.ownerId));
     }
     if (query.search && query.search.trim()) {
@@ -751,7 +1092,7 @@ export class CrmService {
         .from(contacts)
         .where(
           and(
-            eq(contacts.workspaceId, workspaceId),
+            eq(contacts.workspaceId, actor.workspaceId),
             inArray(contacts.companyId, companyIds),
           ),
         )
@@ -785,22 +1126,33 @@ export class CrmService {
     };
   }
 
-  async getCompanyById(workspaceId: string, id: string) {
+  async getCompanyById(actor: CrmActor, id: string) {
+    const { ownerIds } = await getAllowedOwnerIds(actor);
     const [row] = await db
       .select()
       .from(companies)
-      .where(and(eq(companies.workspaceId, workspaceId), eq(companies.id, id)))
+      .where(
+        and(
+          eq(companies.workspaceId, actor.workspaceId),
+          eq(companies.id, id),
+        ),
+      )
       .limit(1);
-    if (!row) {
+    if (!row || !isOwnerInScope(row.ownerId, ownerIds)) {
       throw new AppError("Company not found.", 404, "COMPANY_NOT_FOUND");
     }
+
+    const contactConds: SQL[] = [
+      eq(contacts.workspaceId, actor.workspaceId),
+      eq(contacts.companyId, id),
+    ];
+    const ctScope = scopeConditionForOwner(contacts.ownerId, ownerIds);
+    if (ctScope) contactConds.push(ctScope);
 
     const companyContacts = await db
       .select()
       .from(contacts)
-      .where(
-        and(eq(contacts.workspaceId, workspaceId), eq(contacts.companyId, id)),
-      )
+      .where(and(...contactConds))
       .orderBy(desc(contacts.isPrimary), desc(contacts.createdAt));
 
     const [{ clientUserCount }] = await db
@@ -821,7 +1173,7 @@ export class CrmService {
   }
 
   async createCompany(actor: CrmActor, data: any) {
-    await assertWorkspaceMember(actor.workspaceId, data.ownerId);
+    await assertOwnerInActorScope(actor, data.ownerId);
     const id = uuidv4();
     await db.insert(companies).values({
       id,
@@ -849,13 +1201,13 @@ export class CrmService {
       ipAddress: actor.ipAddress,
     });
 
-    return this.getCompanyById(actor.workspaceId, id);
+    return this.getCompanyById(actor, id);
   }
 
   async updateCompany(actor: CrmActor, id: string, data: any) {
-    const existing = await this.getCompanyById(actor.workspaceId, id);
+    const existing = await this.getCompanyById(actor, id);
     if (data.ownerId !== undefined) {
-      await assertWorkspaceMember(actor.workspaceId, data.ownerId);
+      await assertOwnerInActorScope(actor, data.ownerId);
     }
 
     const patch: Record<string, any> = {};
@@ -892,11 +1244,11 @@ export class CrmService {
       ipAddress: actor.ipAddress,
     });
 
-    return this.getCompanyById(actor.workspaceId, id);
+    return this.getCompanyById(actor, id);
   }
 
   async deleteCompany(actor: CrmActor, id: string) {
-    const existing = await this.getCompanyById(actor.workspaceId, id);
+    const existing = await this.getCompanyById(actor, id);
 
     const [{ clientCount }] = await db
       .select({ clientCount: count() })
@@ -957,7 +1309,7 @@ export class CrmService {
 
   // ==================== CONTACTS ====================
   async listContacts(
-    workspaceId: string,
+    actor: CrmActor,
     query: {
       search?: string;
       companyId?: string;
@@ -970,26 +1322,45 @@ export class CrmService {
       query.page,
       query.pageSize,
     );
-    const conditions: SQL[] = [eq(contacts.workspaceId, workspaceId)];
+    const { ownerIds } = await getAllowedOwnerIds(actor);
+    const conditions: SQL[] = [eq(contacts.workspaceId, actor.workspaceId)];
+
+    const scopeCond = scopeConditionForOwner(contacts.ownerId, ownerIds);
+    if (scopeCond) conditions.push(scopeCond);
 
     if (query.companyId && query.companyId !== "ALL") {
       conditions.push(eq(contacts.companyId, query.companyId));
     }
     if (query.ownerId && query.ownerId !== "ALL") {
+      if (ownerIds !== null && !ownerIds.includes(query.ownerId)) {
+        return { items: [], total: 0, page, pageSize };
+      }
       conditions.push(eq(contacts.ownerId, query.ownerId));
     }
     if (query.search && query.search.trim()) {
-      const pattern = `%${escapeLike(query.search.trim())}%`;
-      conditions.push(
-        or(
-          like(contacts.firstName, pattern),
-          like(contacts.lastName, pattern),
-          like(contacts.email, pattern),
-          like(contacts.phone, pattern),
-          like(contacts.city, pattern),
-          like(contacts.jobTitle, pattern),
-        )!,
-      );
+      const trimmed = query.search.trim();
+      const pattern = `%${escapeLike(trimmed)}%`;
+      const normEmail = normalizeEmail(trimmed);
+      const normDigits = normalizePhoneDigits(trimmed);
+      const searchConds: SQL[] = [
+        like(contacts.firstName, pattern),
+        like(contacts.lastName, pattern),
+        like(contacts.email, pattern),
+        like(contacts.phone, pattern),
+        like(contacts.city, pattern),
+        like(contacts.jobTitle, pattern),
+      ];
+      if (normEmail) {
+        searchConds.push(
+          like(contacts.emailNorm, `%${escapeLike(normEmail)}%`),
+        );
+      }
+      if (normDigits && normDigits.length >= 4) {
+        searchConds.push(
+          like(contacts.phoneDigits, `%${escapeLike(normDigits)}%`),
+        );
+      }
+      conditions.push(or(...searchConds)!);
     }
 
     const whereClause = and(...conditions);
@@ -1008,7 +1379,7 @@ export class CrmService {
 
     const userMap = await fetchUserMap(rows.map((r) => r.ownerId));
     const companyMap = await fetchCompanyMap(
-      workspaceId,
+      actor.workspaceId,
       rows.map((r) => r.companyId),
     );
 
@@ -1024,18 +1395,21 @@ export class CrmService {
     };
   }
 
-  async getContactById(workspaceId: string, id: string) {
+  async getContactById(actor: CrmActor, id: string) {
+    const { ownerIds } = await getAllowedOwnerIds(actor);
     const [row] = await db
       .select()
       .from(contacts)
-      .where(and(eq(contacts.workspaceId, workspaceId), eq(contacts.id, id)))
+      .where(
+        and(eq(contacts.workspaceId, actor.workspaceId), eq(contacts.id, id)),
+      )
       .limit(1);
-    if (!row) {
+    if (!row || !isOwnerInScope(row.ownerId, ownerIds)) {
       throw new AppError("Contact not found.", 404, "CONTACT_NOT_FOUND");
     }
 
     const userMap = await fetchUserMap([row.ownerId, row.createdById]);
-    const companyMap = await fetchCompanyMap(workspaceId, [row.companyId]);
+    const companyMap = await fetchCompanyMap(actor.workspaceId, [row.companyId]);
 
     return {
       ...row,
@@ -1046,10 +1420,16 @@ export class CrmService {
   }
 
   async createContact(actor: CrmActor, data: any) {
-    await assertWorkspaceMember(actor.workspaceId, data.ownerId);
+    await assertOwnerInActorScope(actor, data.ownerId);
     await assertWorkspaceCompany(actor.workspaceId, data.companyId);
 
     const id = uuidv4();
+    const hasConsentUpdate =
+      data.consentStatus !== undefined ||
+      data.dndCall !== undefined ||
+      data.dndWhatsapp !== undefined ||
+      data.dndEmail !== undefined;
+
     await db.insert(contacts).values({
       id,
       workspaceId: actor.workspaceId,
@@ -1057,11 +1437,19 @@ export class CrmService {
       firstName: data.firstName,
       lastName: data.lastName ?? null,
       email: data.email ?? null,
+      emailNorm: normalizeEmail(data.email),
       phone: data.phone ?? null,
+      phoneDigits: normalizePhoneDigits(data.phone),
       city: data.city ?? null,
       jobTitle: data.jobTitle ?? null,
       isPrimary: Boolean(data.isPrimary),
       isClientVisible: Boolean(data.isClientVisible),
+      consentStatus: data.consentStatus ?? "UNKNOWN",
+      dndCall: Boolean(data.dndCall),
+      dndWhatsapp: Boolean(data.dndWhatsapp),
+      dndEmail: Boolean(data.dndEmail),
+      consentSource: data.consentSource ?? null,
+      consentUpdatedAt: hasConsentUpdate ? new Date() : null,
       ownerId: data.ownerId ?? actor.id,
       createdById: actor.id,
     });
@@ -1077,13 +1465,13 @@ export class CrmService {
       ipAddress: actor.ipAddress,
     });
 
-    return this.getContactById(actor.workspaceId, id);
+    return this.getContactById(actor, id);
   }
 
   async updateContact(actor: CrmActor, id: string, data: any) {
-    const existing = await this.getContactById(actor.workspaceId, id);
+    const existing = await this.getContactById(actor, id);
     if (data.ownerId !== undefined) {
-      await assertWorkspaceMember(actor.workspaceId, data.ownerId);
+      await assertOwnerInActorScope(actor, data.ownerId);
     }
     if (data.companyId !== undefined) {
       await assertWorkspaceCompany(actor.workspaceId, data.companyId);
@@ -1100,9 +1488,26 @@ export class CrmService {
       "jobTitle",
       "isPrimary",
       "isClientVisible",
+      "consentStatus",
+      "dndCall",
+      "dndWhatsapp",
+      "dndEmail",
+      "consentSource",
       "ownerId",
     ]) {
       if (data[key] !== undefined) patch[key] = data[key];
+    }
+    if (data.email !== undefined) patch.emailNorm = normalizeEmail(data.email);
+    if (data.phone !== undefined) {
+      patch.phoneDigits = normalizePhoneDigits(data.phone);
+    }
+    if (
+      data.consentStatus !== undefined ||
+      data.dndCall !== undefined ||
+      data.dndWhatsapp !== undefined ||
+      data.dndEmail !== undefined
+    ) {
+      patch.consentUpdatedAt = new Date();
     }
 
     await db
@@ -1130,11 +1535,11 @@ export class CrmService {
       ipAddress: actor.ipAddress,
     });
 
-    return this.getContactById(actor.workspaceId, id);
+    return this.getContactById(actor, id);
   }
 
   async deleteContact(actor: CrmActor, id: string) {
-    const existing = await this.getContactById(actor.workspaceId, id);
+    const existing = await this.getContactById(actor, id);
     await db.transaction(async (tx) => {
       await tx
         .delete(crmActivities)
@@ -1143,6 +1548,15 @@ export class CrmService {
             eq(crmActivities.workspaceId, actor.workspaceId),
             eq(crmActivities.entityType, "CONTACT"),
             eq(crmActivities.entityId, id),
+          ),
+        );
+      await tx
+        .delete(crmConsentLogs)
+        .where(
+          and(
+            eq(crmConsentLogs.workspaceId, actor.workspaceId),
+            eq(crmConsentLogs.entityType, "CONTACT"),
+            eq(crmConsentLogs.entityId, id),
           ),
         );
       await tx
@@ -1164,6 +1578,122 @@ export class CrmService {
       entityId: id,
       ipAddress: actor.ipAddress,
     });
+  }
+
+  // ==================== CONSENT & DND LOGS ====================
+  async listConsentLogs(
+    actor: CrmActor,
+    entityType: CrmConsentEntityType,
+    entityId: string,
+  ) {
+    await assertEntityInScope(actor, entityType, entityId);
+    const rows = await db
+      .select()
+      .from(crmConsentLogs)
+      .where(
+        and(
+          eq(crmConsentLogs.workspaceId, actor.workspaceId),
+          eq(crmConsentLogs.entityType, entityType),
+          eq(crmConsentLogs.entityId, entityId),
+        ),
+      )
+      .orderBy(desc(crmConsentLogs.capturedAt));
+
+    const userMap = await fetchUserMap(rows.map((r) => r.capturedById));
+    return rows.map((r) => ({
+      ...r,
+      capturedBy: r.capturedById ? userMap.get(r.capturedById) ?? null : null,
+    }));
+  }
+
+  async recordConsent(
+    actor: CrmActor,
+    data: {
+      entityType: CrmConsentEntityType;
+      entityId: string;
+      channel: "CALL" | "WHATSAPP" | "EMAIL" | "ALL";
+      status: "GRANTED" | "WITHDRAWN";
+      purpose?: string | null;
+      source?: string | null;
+      proofNote?: string | null;
+    },
+  ) {
+    await assertEntityInScope(actor, data.entityType, data.entityId);
+
+    const logId = uuidv4();
+    const now = new Date();
+    const isWithdrawn = data.status === "WITHDRAWN";
+
+    await db.transaction(async (tx) => {
+      await tx.insert(crmConsentLogs).values({
+        id: logId,
+        workspaceId: actor.workspaceId,
+        entityType: data.entityType,
+        entityId: data.entityId,
+        channel: data.channel,
+        status: data.status,
+        purpose: data.purpose ?? null,
+        source: data.source ?? null,
+        proofNote: data.proofNote ?? null,
+        capturedById: actor.id,
+        ipAddress: actor.ipAddress ?? null,
+        capturedAt: now,
+      });
+
+      const patch: Record<string, any> = {
+        consentUpdatedAt: now,
+        consentSource: data.source ?? "manual",
+      };
+      if (data.channel === "ALL") {
+        patch.consentStatus = data.status;
+        patch.dndCall = isWithdrawn;
+        patch.dndWhatsapp = isWithdrawn;
+        patch.dndEmail = isWithdrawn;
+      } else if (data.channel === "CALL") {
+        patch.dndCall = isWithdrawn;
+        if (data.status === "GRANTED") patch.consentStatus = "GRANTED";
+      } else if (data.channel === "WHATSAPP") {
+        patch.dndWhatsapp = isWithdrawn;
+        if (data.status === "GRANTED") patch.consentStatus = "GRANTED";
+      } else if (data.channel === "EMAIL") {
+        patch.dndEmail = isWithdrawn;
+        if (data.status === "GRANTED") patch.consentStatus = "GRANTED";
+      }
+
+      if (data.entityType === "LEAD") {
+        await tx
+          .update(leads)
+          .set(patch)
+          .where(
+            and(
+              eq(leads.workspaceId, actor.workspaceId),
+              eq(leads.id, data.entityId),
+            ),
+          );
+      } else {
+        await tx
+          .update(contacts)
+          .set(patch)
+          .where(
+            and(
+              eq(contacts.workspaceId, actor.workspaceId),
+              eq(contacts.id, data.entityId),
+            ),
+          );
+      }
+    });
+
+    const entity =
+      data.entityType === "LEAD"
+        ? await this.getLeadById(actor, data.entityId)
+        : await this.getContactById(actor, data.entityId);
+
+    const logs = await this.listConsentLogs(
+      actor,
+      data.entityType,
+      data.entityId,
+    );
+    return { entity, log: logs[0], logs };
   }
 
   // ==================== PIPELINE STAGES ====================
@@ -1300,7 +1830,7 @@ export class CrmService {
 
   // ==================== DEALS ====================
   async listDeals(
-    workspaceId: string,
+    actor: CrmActor,
     query: {
       search?: string;
       stageId?: string;
@@ -1309,7 +1839,12 @@ export class CrmService {
       ownerId?: string;
     },
   ) {
-    const conditions: SQL[] = [eq(deals.workspaceId, workspaceId)];
+    const { ownerIds } = await getAllowedOwnerIds(actor);
+    const conditions: SQL[] = [eq(deals.workspaceId, actor.workspaceId)];
+
+    const scopeCond = scopeConditionForOwner(deals.ownerId, ownerIds);
+    if (scopeCond) conditions.push(scopeCond);
+
     if (query.stageId && query.stageId !== "ALL") {
       conditions.push(eq(deals.stageId, query.stageId));
     }
@@ -1320,6 +1855,9 @@ export class CrmService {
       conditions.push(eq(deals.companyId, query.companyId));
     }
     if (query.ownerId && query.ownerId !== "ALL") {
+      if (ownerIds !== null && !ownerIds.includes(query.ownerId)) {
+        return [];
+      }
       conditions.push(eq(deals.ownerId, query.ownerId));
     }
     if (query.search && query.search.trim()) {
@@ -1337,11 +1875,11 @@ export class CrmService {
 
     const userMap = await fetchUserMap(rows.map((r) => r.ownerId));
     const companyMap = await fetchCompanyMap(
-      workspaceId,
+      actor.workspaceId,
       rows.map((r) => r.companyId),
     );
     const contactMap = await fetchContactMap(
-      workspaceId,
+      actor.workspaceId,
       rows.map((r) => r.primaryContactId),
     );
 
@@ -1355,18 +1893,23 @@ export class CrmService {
     }));
   }
 
-  async getDealById(workspaceId: string, id: string) {
+  async getDealById(actor: CrmActor, id: string) {
+    const { ownerIds } = await getAllowedOwnerIds(actor);
     const [row] = await db
       .select()
       .from(deals)
-      .where(and(eq(deals.workspaceId, workspaceId), eq(deals.id, id)))
+      .where(and(eq(deals.workspaceId, actor.workspaceId), eq(deals.id, id)))
       .limit(1);
-    if (!row) throw new AppError("Deal not found.", 404, "DEAL_NOT_FOUND");
+    if (!row || !isOwnerInScope(row.ownerId, ownerIds)) {
+      throw new AppError("Deal not found.", 404, "DEAL_NOT_FOUND");
+    }
 
-    const stage = await assertWorkspaceStage(workspaceId, row.stageId);
+    const stage = await assertWorkspaceStage(actor.workspaceId, row.stageId);
     const userMap = await fetchUserMap([row.ownerId, row.createdById]);
-    const companyMap = await fetchCompanyMap(workspaceId, [row.companyId]);
-    const contactMap = await fetchContactMap(workspaceId, [row.primaryContactId]);
+    const companyMap = await fetchCompanyMap(actor.workspaceId, [row.companyId]);
+    const contactMap = await fetchContactMap(actor.workspaceId, [
+      row.primaryContactId,
+    ]);
 
     return {
       ...row,
@@ -1382,7 +1925,7 @@ export class CrmService {
 
   async createDeal(actor: CrmActor, data: any) {
     const stage = await assertWorkspaceStage(actor.workspaceId, data.stageId);
-    await assertWorkspaceMember(actor.workspaceId, data.ownerId);
+    await assertOwnerInActorScope(actor, data.ownerId);
     await assertWorkspaceCompany(actor.workspaceId, data.companyId);
     await assertWorkspaceContact(actor.workspaceId, data.primaryContactId);
 
@@ -1427,13 +1970,13 @@ export class CrmService {
       ipAddress: actor.ipAddress,
     });
 
-    return this.getDealById(actor.workspaceId, id);
+    return this.getDealById(actor, id);
   }
 
   async updateDeal(actor: CrmActor, id: string, data: any) {
-    const existing = await this.getDealById(actor.workspaceId, id);
+    const existing = await this.getDealById(actor, id);
     if (data.ownerId !== undefined) {
-      await assertWorkspaceMember(actor.workspaceId, data.ownerId);
+      await assertOwnerInActorScope(actor, data.ownerId);
     }
     if (data.companyId !== undefined) {
       await assertWorkspaceCompany(actor.workspaceId, data.companyId);
@@ -1485,7 +2028,7 @@ export class CrmService {
       ipAddress: actor.ipAddress,
     });
 
-    return this.getDealById(actor.workspaceId, id);
+    return this.getDealById(actor, id);
   }
 
   async moveDeal(
@@ -1493,7 +2036,7 @@ export class CrmService {
     id: string,
     data: { stageId: string; position: number; lostReason?: string | null },
   ) {
-    const existing = await this.getDealById(actor.workspaceId, id);
+    const existing = await this.getDealById(actor, id);
     const targetStage = await assertWorkspaceStage(
       actor.workspaceId,
       data.stageId,
@@ -1535,11 +2078,11 @@ export class CrmService {
       });
     }
 
-    return this.getDealById(actor.workspaceId, id);
+    return this.getDealById(actor, id);
   }
 
   async deleteDeal(actor: CrmActor, id: string) {
-    const existing = await this.getDealById(actor.workspaceId, id);
+    const existing = await this.getDealById(actor, id);
     await db.transaction(async (tx) => {
       await tx
         .delete(crmActivities)
@@ -1568,11 +2111,11 @@ export class CrmService {
 
   // ==================== FOLLOW-UPS (REUSING TASKS) ====================
   async listFollowUps(
-    workspaceId: string,
+    actor: CrmActor,
     entityType: CrmActivityEntityType,
     entityId: string,
   ) {
-    await assertEntityExists(workspaceId, entityType, entityId);
+    await assertEntityInScope(actor, entityType, entityId);
     const rows = await db
       .select({
         id: tasks.id,
@@ -1588,7 +2131,7 @@ export class CrmService {
       .from(tasks)
       .where(
         and(
-          eq(tasks.workspaceId, workspaceId),
+          eq(tasks.workspaceId, actor.workspaceId),
           eq(tasks.crmEntityType, entityType),
           eq(tasks.crmEntityId, entityId),
         ),
@@ -1603,13 +2146,13 @@ export class CrmService {
   }
 
   async createFollowUp(actor: CrmActor, data: any) {
-    const target = await assertEntityExists(
-      actor.workspaceId,
+    const target = await assertEntityInScope(
+      actor,
       data.entityType,
       data.entityId,
     );
     const assigneeId = data.assigneeId || target.ownerId || actor.id;
-    await assertWorkspaceMember(actor.workspaceId, assigneeId);
+    await assertOwnerInActorScope(actor, assigneeId);
 
     const parsedDue = data.dueDate ? new Date(data.dueDate) : null;
     if (parsedDue && Number.isNaN(parsedDue.getTime())) {
@@ -1626,6 +2169,7 @@ export class CrmService {
         priority: data.priority ?? "MEDIUM",
         dueDate: parsedDue,
         workspaceId: actor.workspaceId,
+        teamId: actor.teamId ?? null,
         assigneeId,
         createdById: actor.id,
         crmEntityType: data.entityType,
@@ -1667,17 +2211,17 @@ export class CrmService {
 
   // ==================== ACTIVITIES / NOTES TIMELINE ====================
   async listActivities(
-    workspaceId: string,
+    actor: CrmActor,
     entityType: CrmActivityEntityType,
     entityId: string,
   ) {
-    await assertEntityExists(workspaceId, entityType, entityId);
+    await assertEntityInScope(actor, entityType, entityId);
     const rows = await db
       .select()
       .from(crmActivities)
       .where(
         and(
-          eq(crmActivities.workspaceId, workspaceId),
+          eq(crmActivities.workspaceId, actor.workspaceId),
           eq(crmActivities.entityType, entityType),
           eq(crmActivities.entityId, entityId),
         ),
@@ -1692,8 +2236,8 @@ export class CrmService {
   }
 
   async createActivity(actor: CrmActor, data: any) {
-    const target = await assertEntityExists(
-      actor.workspaceId,
+    const target = await assertEntityInScope(
+      actor,
       data.entityType,
       data.entityId,
     );
@@ -1730,22 +2274,30 @@ export class CrmService {
     return { ...created, createdBy: userMap.get(actor.id) ?? null };
   }
 
-  async getActivityById(workspaceId: string, id: string) {
+  async getActivityById(actor: CrmActor, id: string) {
     const [row] = await db
       .select()
       .from(crmActivities)
       .where(
-        and(eq(crmActivities.workspaceId, workspaceId), eq(crmActivities.id, id)),
+        and(
+          eq(crmActivities.workspaceId, actor.workspaceId),
+          eq(crmActivities.id, id),
+        ),
       )
       .limit(1);
     if (!row) {
       throw new AppError("Note not found.", 404, "ACTIVITY_NOT_FOUND");
     }
+    await assertEntityInScope(
+      actor,
+      row.entityType as CrmActivityEntityType,
+      row.entityId,
+    );
     return row;
   }
 
   async updateActivity(actor: CrmActor, id: string, data: any) {
-    await this.getActivityById(actor.workspaceId, id);
+    await this.getActivityById(actor, id);
     const patch: Record<string, any> = {};
     if (data.type !== undefined) patch.type = data.type;
     if (data.subject !== undefined) patch.subject = data.subject;
@@ -1765,7 +2317,7 @@ export class CrmService {
         ),
       );
 
-    const updated = await this.getActivityById(actor.workspaceId, id);
+    const updated = await this.getActivityById(actor, id);
     const userMap = await fetchUserMap([updated.createdById]);
     return {
       ...updated,
@@ -1776,7 +2328,7 @@ export class CrmService {
   }
 
   async deleteActivity(actor: CrmActor, id: string) {
-    const existing = await this.getActivityById(actor.workspaceId, id);
+    const existing = await this.getActivityById(actor, id);
     await db
       .delete(crmActivities)
       .where(

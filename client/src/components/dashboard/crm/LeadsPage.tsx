@@ -65,6 +65,8 @@ import {
   formatMoney,
   formatShortDate,
 } from "./crmUi";
+import { CrmDndBadges } from "./CrmConsentPanel";
+import { useCrmConfig } from "@/hooks/useCrmConfig";
 
 export interface LeadFormState {
   fullName: string;
@@ -107,6 +109,7 @@ export function LeadFormDialog({
     notes: "",
   });
   const [saving, setSaving] = useState(false);
+  const { services: verticalServices, terminology } = useCrmConfig();
 
   useEffect(() => {
     if (!open) return;
@@ -242,13 +245,21 @@ export function LeadFormDialog({
                 />
               </div>
               <div>
-                <Label className="mb-1.5 block text-xs">Service</Label>
+                <Label className="mb-1.5 block text-xs">{terminology.service}</Label>
                 <Input
+                  list="crm-lead-service-options"
                   value={form.service}
                   onChange={(e) => setForm({ ...form, service: e.target.value })}
-                  placeholder="e.g. SEO, Branding"
+                  placeholder="Select or type..."
                   maxLength={150}
                 />
+                {verticalServices.length > 0 && (
+                  <datalist id="crm-lead-service-options">
+                    {verticalServices.map((s) => (
+                      <option key={s} value={s} />
+                    ))}
+                  </datalist>
+                )}
               </div>
               <div className="sm:col-span-2">
                 <Label className="mb-1.5 block text-xs">
@@ -683,6 +694,16 @@ export default function LeadsPage() {
                               ]
                                 .filter(Boolean)
                                 .join(" · ")}
+                            </div>
+                          )}
+                          {(lead.dndCall || lead.dndWhatsapp || lead.dndEmail || lead.consentStatus === "WITHDRAWN") && (
+                            <div className="mt-1">
+                              <CrmDndBadges
+                                consentStatus={lead.consentStatus}
+                                dndCall={lead.dndCall}
+                                dndWhatsapp={lead.dndWhatsapp}
+                                dndEmail={lead.dndEmail}
+                              />
                             </div>
                           )}
                         </TableCell>

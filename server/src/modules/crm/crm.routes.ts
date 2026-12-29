@@ -6,13 +6,17 @@ import {
 } from "../../middlewares/auth.middleware";
 import { getClientIp } from "../../utils/getIp";
 import { AppError } from "../../utils/AppError";
+import { isAdminRoleName } from "../roles/access-guards";
 import {
   crmService,
+  resolveCrmScopeLevel,
   type CrmActivityEntityType,
+  type CrmConsentEntityType,
 } from "./crm.service";
 import {
   convertLeadSchema,
   createCompanySchema,
+  createConsentLogSchema,
   createContactSchema,
   createCrmActivitySchema,
   createDealSchema,
@@ -27,6 +31,7 @@ import {
   updateDealSchema,
   updateLeadSchema,
   updatePipelineStageSchema,
+  updateSetupSchema,
 } from "./crm.validation";
 
 const router = Router();
@@ -38,6 +43,9 @@ function actorFromReq(req: Request) {
   return {
     id: req.user!.id,
     workspaceId: req.user!.workspaceId,
+    role: req.user!.role,
+    permissions: req.user!.permissions ?? [],
+    teamId: req.user!.teamId ?? null,
     ipAddress: getClientIp(req),
   };
 }
@@ -93,13 +101,65 @@ function assertEntityPermission(req: Request, entityType: string) {
   }
 }
 
+function assertSetupAdmin(req: Request) {
+  if (!isAdminRoleName(req.user?.role)) {
+    throw new AppError(
+      "Only an Admin can change CRM setup.",
+      403,
+      "ADMIN_ONLY",
+    );
+  }
+}
+
+// ==================== VERTICAL SETUP ====================
+router.get(
+  "/setup",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await crmService.getWorkspaceSetup(req.user!.workspaceId);
+      res.json({
+        success: true,
+        data: {
+          ...data,
+          scopeLevel: resolveCrmScopeLevel(actorFromReq(req)),
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.put(
+  "/setup",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertSetupAdmin(req);
+      const parsed = parseOrThrow<any>(updateSetupSchema, req.body);
+      const data = await crmService.updateWorkspaceSetup(
+        actorFromReq(req),
+        parsed,
+      );
+      res.json({
+        success: true,
+        data: {
+          ...data,
+          scopeLevel: resolveCrmScopeLevel(actorFromReq(req)),
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 // ==================== OWNERS ====================
 router.get(
   "/owners",
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       assertAnyCrmPermission(req);
-      const data = await crmService.listOwners(req.user!.workspaceId);
+      const data = await crmService.listOwners(actorFromReq(req));
       res.json({ success: true, data });
     } catch (err) {
       next(err);
@@ -113,7 +173,7 @@ leadsRouter.use(requirePermission("crm_leads"));
 
 leadsRouter.get("/", async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const data = await crmService.listLeads(req.user!.workspaceId, {
+    const data = await crmService.listLeads(actorFromReq(req), {
       search: req.query.search ? String(req.query.search) : undefined,
       status: req.query.status ? String(req.query.status) : undefined,
       source: req.query.source ? String(req.query.source) : undefined,
@@ -130,7 +190,7 @@ leadsRouter.get("/", async (req: Request, res: Response, next: NextFunction) => 
 leadsRouter.get("/:id", async (req: Request, res: Response, next: NextFunction) => {
   try {
     const data = await crmService.getLeadById(
-      req.user!.workspaceId,
+      actorFromReq(req),
       String(req.params.id),
     );
     res.json({ success: true, data });
@@ -202,7 +262,7 @@ companiesRouter.get(
   "/",
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const data = await crmService.listCompanies(req.user!.workspaceId, {
+      const data = await crmService.listCompanies(actorFromReq(req), {
         search: req.query.search ? String(req.query.search) : undefined,
         status: req.query.status ? String(req.query.status) : undefined,
         ownerId: req.query.ownerId ? String(req.query.ownerId) : undefined,
@@ -221,7 +281,7 @@ companiesRouter.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = await crmService.getCompanyById(
-        req.user!.workspaceId,
+        actorFromReq(req),
         String(req.params.id),
       );
       res.json({ success: true, data });
@@ -283,7 +343,7 @@ contactsRouter.get(
   "/",
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const data = await crmService.listContacts(req.user!.workspaceId, {
+      const data = await crmService.listContacts(actorFromReq(req), {
         search: req.query.search ? String(req.query.search) : undefined,
         companyId: req.query.companyId
           ? String(req.query.companyId)
@@ -304,7 +364,7 @@ contactsRouter.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = await crmService.getContactById(
-        req.user!.workspaceId,
+        actorFromReq(req),
         String(req.params.id),
       );
       res.json({ success: true, data });
@@ -357,6 +417,50 @@ contactsRouter.delete(
 );
 
 router.use("/contacts", contactsRouter);
+
+// ==================== CONSENT & DND LOGS ====================
+router.get(
+  "/consent",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const entityType = String(req.query.entityType || "").toUpperCase();
+      const entityId = String(req.query.entityId || "").trim();
+      if (entityType !== "LEAD" && entityType !== "CONTACT") {
+        throw new AppError(
+          "entityType must be LEAD or CONTACT.",
+          400,
+          "INVALID_ENTITY_TYPE",
+        );
+      }
+      assertEntityPermission(req, entityType);
+      if (!entityId) {
+        throw new AppError("entityId is required.", 400, "VALIDATION_ERROR");
+      }
+      const data = await crmService.listConsentLogs(
+        actorFromReq(req),
+        entityType as CrmConsentEntityType,
+        entityId,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/consent",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = parseOrThrow<any>(createConsentLogSchema, req.body);
+      assertEntityPermission(req, parsed.entityType);
+      const data = await crmService.recordConsent(actorFromReq(req), parsed);
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 // ==================== PIPELINE STAGES ====================
 const stagesRouter = Router();
@@ -451,7 +555,7 @@ dealsRouter.get(
   "/",
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const data = await crmService.listDeals(req.user!.workspaceId, {
+      const data = await crmService.listDeals(actorFromReq(req), {
         search: req.query.search ? String(req.query.search) : undefined,
         stageId: req.query.stageId ? String(req.query.stageId) : undefined,
         status: req.query.status ? String(req.query.status) : undefined,
@@ -472,7 +576,7 @@ dealsRouter.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = await crmService.getDealById(
-        req.user!.workspaceId,
+        actorFromReq(req),
         String(req.params.id),
       );
       res.json({ success: true, data });
@@ -559,7 +663,7 @@ router.get(
         throw new AppError("entityId is required.", 400, "VALIDATION_ERROR");
       }
       const data = await crmService.listFollowUps(
-        req.user!.workspaceId,
+        actorFromReq(req),
         entityType as CrmActivityEntityType,
         entityId,
       );
@@ -596,7 +700,7 @@ router.get(
         throw new AppError("entityId is required.", 400, "VALIDATION_ERROR");
       }
       const data = await crmService.listActivities(
-        req.user!.workspaceId,
+        actorFromReq(req),
         entityType as CrmActivityEntityType,
         entityId,
       );
@@ -626,7 +730,7 @@ router.put(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const existing = await crmService.getActivityById(
-        req.user!.workspaceId,
+        actorFromReq(req),
         String(req.params.id),
       );
       assertEntityPermission(req, existing.entityType);
@@ -648,7 +752,7 @@ router.delete(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const existing = await crmService.getActivityById(
-        req.user!.workspaceId,
+        actorFromReq(req),
         String(req.params.id),
       );
       assertEntityPermission(req, existing.entityType);

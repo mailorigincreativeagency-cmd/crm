@@ -16,6 +16,62 @@ export type LeadStatus =
 
 export type CompanyStatus = "PROSPECT" | "ACTIVE" | "INACTIVE";
 export type DealStatus = "OPEN" | "WON" | "LOST";
+export type VerticalType = "EDUCATION" | "SALES" | "BPO";
+export type ConsentStatus = "UNKNOWN" | "GRANTED" | "WITHDRAWN";
+export type ConsentChannel = "CALL" | "WHATSAPP" | "EMAIL" | "ALL";
+export type CrmScopeLevel = "ALL" | "TEAM" | "OWN";
+
+export interface VerticalTerminology {
+  leads: string;
+  lead: string;
+  companies: string;
+  company: string;
+  contacts: string;
+  contact: string;
+  deals: string;
+  deal: string;
+  pipeline: string;
+  service: string;
+  budget: string;
+}
+
+export interface VerticalPreset {
+  type: VerticalType;
+  label: string;
+  description: string;
+  terminology: VerticalTerminology;
+  defaultStages: Array<{
+    name: string;
+    color: string;
+    isWon: boolean;
+    isLost: boolean;
+  }>;
+  defaultServices: string[];
+}
+
+export interface CrmSetupConfig {
+  workspaceId: string;
+  workspaceName: string;
+  verticalType: VerticalType;
+  terminology: VerticalTerminology;
+  services: string[];
+  setupCompletedAt: string | null;
+  scopeLevel: CrmScopeLevel;
+  presets: Record<VerticalType, VerticalPreset>;
+}
+
+export interface ConsentLog {
+  id: string;
+  entityType: "LEAD" | "CONTACT";
+  entityId: string;
+  channel: ConsentChannel;
+  status: "GRANTED" | "WITHDRAWN";
+  purpose: string | null;
+  source: string | null;
+  proofNote: string | null;
+  capturedBy: CrmUserRef | null;
+  capturedAt: string;
+}
 
 export type CrmActivityEntityType = "LEAD" | "COMPANY" | "CONTACT" | "DEAL";
 export type CrmActivityType =
@@ -52,12 +108,20 @@ export interface Lead {
   fullName: string;
   companyName: string | null;
   email: string | null;
+  emailNorm?: string | null;
   phone: string | null;
+  phoneDigits?: string | null;
   city: string | null;
   service: string | null;
   budget: string | number | null;
   source: LeadSource;
   status: LeadStatus;
+  consentStatus?: ConsentStatus;
+  dndCall?: boolean;
+  dndWhatsapp?: boolean;
+  dndEmail?: boolean;
+  consentSource?: string | null;
+  consentUpdatedAt?: string | null;
   notes: string | null;
   ownerId: string | null;
   owner: CrmUserRef | null;
@@ -99,11 +163,19 @@ export interface Contact {
   firstName: string;
   lastName: string | null;
   email: string | null;
+  emailNorm?: string | null;
   phone: string | null;
+  phoneDigits?: string | null;
   city: string | null;
   jobTitle: string | null;
   isPrimary: boolean;
   isClientVisible: boolean;
+  consentStatus?: ConsentStatus;
+  dndCall?: boolean;
+  dndWhatsapp?: boolean;
+  dndEmail?: boolean;
+  consentSource?: string | null;
+  consentUpdatedAt?: string | null;
   ownerId: string | null;
   owner?: CrmUserRef | null;
   createdBy?: CrmUserRef | null;
@@ -218,6 +290,43 @@ export function getApiErrorMessage(err: any, fallback = "Something went wrong"):
 }
 
 export const crmService = {
+  // Setup & vertical configuration
+  async getSetup(): Promise<CrmSetupConfig> {
+    const res = await apiClient.get("/crm/setup");
+    return res.data.data;
+  },
+  async updateSetup(payload: {
+    verticalType: VerticalType;
+    services?: string[];
+    applyDefaultStages?: boolean;
+  }): Promise<CrmSetupConfig> {
+    const res = await apiClient.put("/crm/setup", payload);
+    return res.data.data;
+  },
+
+  // Consent & DND logs
+  async listConsentLogs(
+    entityType: "LEAD" | "CONTACT",
+    entityId: string,
+  ): Promise<ConsentLog[]> {
+    const res = await apiClient.get("/crm/consent", {
+      params: { entityType, entityId },
+    });
+    return res.data?.data ?? [];
+  },
+  async recordConsent(payload: {
+    entityType: "LEAD" | "CONTACT";
+    entityId: string;
+    channel: ConsentChannel;
+    status: "GRANTED" | "WITHDRAWN";
+    purpose?: string | null;
+    source?: string | null;
+    proofNote?: string | null;
+  }): Promise<{ entity: Lead | Contact; log: ConsentLog; logs: ConsentLog[] }> {
+    const res = await apiClient.post("/crm/consent", payload);
+    return res.data.data;
+  },
+
   async listOwners(): Promise<CrmUserRef[]> {
     const res = await apiClient.get("/crm/owners");
     return res.data?.data ?? [];

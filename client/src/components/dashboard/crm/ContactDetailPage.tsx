@@ -30,6 +30,7 @@ import { ConfirmDeleteDialog, formatDateTime } from "./crmUi";
 import { ContactFormDialog } from "./ContactsPage";
 import { CrmActivitiesTimeline } from "./CrmActivitiesTimeline";
 import { CrmFollowUpsPanel } from "./CrmFollowUpsPanel";
+import { CrmConsentPanel } from "./CrmConsentPanel";
 
 export default function ContactDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -226,6 +227,16 @@ export default function ContactDetailPage() {
             </div>
           </dl>
         </SurfaceCard>
+
+        <CrmConsentPanel
+          entityType="CONTACT"
+          entityId={contact.id}
+          consentStatus={contact.consentStatus}
+          dndCall={contact.dndCall}
+          dndWhatsapp={contact.dndWhatsapp}
+          dndEmail={contact.dndEmail}
+          onUpdated={load}
+        />
 
         <CrmFollowUpsPanel
           entityType="CONTACT"

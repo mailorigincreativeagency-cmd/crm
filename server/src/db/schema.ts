@@ -64,6 +64,12 @@ export const workspaces = mysqlTable("workspaces", {
   description: text("description"),
   timezone: varchar("timezone", { length: 100 }).default("UTC").notNull(),
   ownerId: varchar("owner_id", { length: 36 }),
+  verticalType: mysqlEnum("vertical_type", ["EDUCATION", "SALES", "BPO"])
+    .default("SALES")
+    .notNull(),
+  terminologyJson: json("terminology_json"),
+  servicesJson: json("services_json"),
+  setupCompletedAt: timestamp("setup_completed_at", { mode: "date" }),
   createdAt: timestamp("created_at", {
     mode: "date",
   })
@@ -1249,11 +1255,25 @@ export const contacts = mysqlTable(
     firstName: varchar("first_name", { length: 100 }).notNull(),
     lastName: varchar("last_name", { length: 100 }),
     email: varchar("email", { length: 255 }),
+    emailNorm: varchar("email_norm", { length: 255 }),
     phone: varchar("phone", { length: 40 }),
+    phoneDigits: varchar("phone_digits", { length: 20 }),
     city: varchar("city", { length: 120 }),
     jobTitle: varchar("job_title", { length: 120 }),
     isPrimary: boolean("is_primary").default(false).notNull(),
     isClientVisible: boolean("is_client_visible").default(false).notNull(),
+    consentStatus: mysqlEnum("consent_status", [
+      "UNKNOWN",
+      "GRANTED",
+      "WITHDRAWN",
+    ])
+      .default("UNKNOWN")
+      .notNull(),
+    dndCall: boolean("dnd_call").default(false).notNull(),
+    dndWhatsapp: boolean("dnd_whatsapp").default(false).notNull(),
+    dndEmail: boolean("dnd_email").default(false).notNull(),
+    consentUpdatedAt: timestamp("consent_updated_at", { mode: "date" }),
+    consentSource: varchar("consent_source", { length: 100 }),
     ownerId: varchar("owner_id", { length: 36 }),
     createdById: varchar("created_by_id", { length: 36 }),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
@@ -1266,6 +1286,8 @@ export const contacts = mysqlTable(
     index("contacts_ws_idx").on(table.workspaceId),
     index("contacts_company_idx").on(table.companyId),
     index("contacts_ws_email_idx").on(table.workspaceId, table.email),
+    index("idx_contacts_ws_email_norm").on(table.workspaceId, table.emailNorm),
+    index("idx_contacts_ws_phone_digits").on(table.workspaceId, table.phoneDigits),
     index("contacts_owner_idx").on(table.ownerId),
     foreignKey({
       name: "fk_contacts_ws",
@@ -1398,7 +1420,9 @@ export const leads = mysqlTable(
     fullName: varchar("full_name", { length: 150 }).notNull(),
     companyName: varchar("company_name", { length: 200 }),
     email: varchar("email", { length: 255 }),
+    emailNorm: varchar("email_norm", { length: 255 }),
     phone: varchar("phone", { length: 40 }),
+    phoneDigits: varchar("phone_digits", { length: 20 }),
     city: varchar("city", { length: 120 }),
     service: varchar("service", { length: 150 }),
     budget: decimal("budget", { precision: 15, scale: 2 }),
@@ -1420,6 +1444,18 @@ export const leads = mysqlTable(
     ])
       .default("NEW")
       .notNull(),
+    consentStatus: mysqlEnum("consent_status", [
+      "UNKNOWN",
+      "GRANTED",
+      "WITHDRAWN",
+    ])
+      .default("UNKNOWN")
+      .notNull(),
+    dndCall: boolean("dnd_call").default(false).notNull(),
+    dndWhatsapp: boolean("dnd_whatsapp").default(false).notNull(),
+    dndEmail: boolean("dnd_email").default(false).notNull(),
+    consentUpdatedAt: timestamp("consent_updated_at", { mode: "date" }),
+    consentSource: varchar("consent_source", { length: 100 }),
     notes: text("notes"),
     ownerId: varchar("owner_id", { length: 36 }),
     convertedCompanyId: varchar("converted_company_id", { length: 36 }),
@@ -1437,6 +1473,8 @@ export const leads = mysqlTable(
     index("leads_ws_idx").on(table.workspaceId),
     index("leads_ws_status_idx").on(table.workspaceId, table.status),
     index("leads_ws_email_idx").on(table.workspaceId, table.email),
+    index("idx_leads_ws_email_norm").on(table.workspaceId, table.emailNorm),
+    index("idx_leads_ws_phone_digits").on(table.workspaceId, table.phoneDigits),
     index("leads_owner_idx").on(table.ownerId),
     foreignKey({
       name: "fk_leads_ws",
@@ -1522,6 +1560,49 @@ export const crmActivities = mysqlTable(
     foreignKey({
       name: "fk_crm_act_created_by",
       columns: [table.createdById],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
+  ],
+);
+
+export const crmConsentLogs = mysqlTable(
+  "crm_consent_logs",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+    entityType: mysqlEnum("entity_type", ["LEAD", "CONTACT"]).notNull(),
+    entityId: varchar("entity_id", { length: 36 }).notNull(),
+    channel: mysqlEnum("channel", [
+      "CALL",
+      "WHATSAPP",
+      "EMAIL",
+      "ALL",
+    ]).notNull(),
+    status: mysqlEnum("status", ["GRANTED", "WITHDRAWN"]).notNull(),
+    purpose: varchar("purpose", { length: 255 }),
+    source: varchar("source", { length: 100 }),
+    proofNote: text("proof_note"),
+    capturedById: varchar("captured_by_id", { length: 36 }),
+    ipAddress: varchar("ip_address", { length: 64 }),
+    capturedAt: timestamp("captured_at", { mode: "date" })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("idx_crm_consent_ws_entity").on(
+      table.workspaceId,
+      table.entityType,
+      table.entityId,
+    ),
+    index("idx_crm_consent_captured_at").on(table.capturedAt),
+    foreignKey({
+      name: "fk_crm_consent_ws",
+      columns: [table.workspaceId],
+      foreignColumns: [workspaces.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "fk_crm_consent_actor",
+      columns: [table.capturedById],
       foreignColumns: [users.id],
     }).onDelete("set null"),
   ],

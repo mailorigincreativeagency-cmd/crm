@@ -28,6 +28,8 @@ const ALL_PERMISSIONS = [
   "crm_companies",
   "crm_contacts",
   "crm_deals",
+  "crm_scope_all",
+  "crm_scope_team",
 
   // Admin (restricted)
   "user_management",
@@ -47,7 +49,7 @@ const ROLE_DEFINITIONS: Array<{
   },
   {
     name: "Manager",
-    description: "Team Manager with team-level access",
+    description: "Team Manager with workspace CRM visibility",
     permissions: [
       "dashboard_access",
       "my_tasks",
@@ -59,6 +61,24 @@ const ROLE_DEFINITIONS: Array<{
       "crm_companies",
       "crm_contacts",
       "crm_deals",
+      "crm_scope_all",
+    ],
+  },
+  {
+    name: "Team Lead",
+    description: "Team Lead with team-level CRM & task access",
+    permissions: [
+      "dashboard_access",
+      "my_tasks",
+      "kanban_board",
+      "calendar",
+      "email_center",
+      "team_management",
+      "crm_leads",
+      "crm_companies",
+      "crm_contacts",
+      "crm_deals",
+      "crm_scope_team",
     ],
   },
   {

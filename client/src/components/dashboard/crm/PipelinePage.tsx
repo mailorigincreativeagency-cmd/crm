@@ -74,6 +74,7 @@ import {
   formatMoney,
   formatShortDate,
 } from "./crmUi";
+import { useCrmConfig } from "@/hooks/useCrmConfig";
 
 export function DealFormDialog({
   open,
@@ -110,6 +111,7 @@ export function DealFormDialog({
     ownerId: "",
   });
   const [saving, setSaving] = useState(false);
+  const { services: verticalServices, terminology } = useCrmConfig();
 
   useEffect(() => {
     if (!open) return;
@@ -234,12 +236,20 @@ export function DealFormDialog({
                 </Select>
               </div>
               <div>
-                <Label className="mb-1.5 block text-xs">Service</Label>
+                <Label className="mb-1.5 block text-xs">{terminology.service}</Label>
                 <Input
+                  list="crm-deal-service-options"
                   value={form.service}
                   onChange={(e) => setForm({ ...form, service: e.target.value })}
-                  placeholder="e.g. SEO, Paid Ads, Admission"
+                  placeholder="Select or type..."
                 />
+                {verticalServices.length > 0 && (
+                  <datalist id="crm-deal-service-options">
+                    {verticalServices.map((s) => (
+                      <option key={s} value={s} />
+                    ))}
+                  </datalist>
+                )}
               </div>
               <div>
                 <Label className="mb-1.5 block text-xs">Value</Label>

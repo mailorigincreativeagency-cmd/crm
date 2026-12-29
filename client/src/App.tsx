@@ -82,6 +82,9 @@ const PipelinePage = lazy(
 const DealDetailPage = lazy(
   () => import("./components/dashboard/crm/DealDetailPage"),
 );
+const CrmSetupPage = lazy(
+  () => import("./components/dashboard/crm/CrmSetupPage"),
+);
 
 // Admin Section
 const UserManagementPage = lazy(
@@ -368,6 +371,19 @@ export default function App() {
               element={
                 <Suspense fallback={<ActivityLogLoader />}>
                   <ActivityLogsPage />
+                </Suspense>
+              }
+            />
+          </Route>
+
+          <Route
+            element={<ProtectedRoute requiredPermission="role_management" />}
+          >
+            <Route
+              path="setup"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <CrmSetupPage />
                 </Suspense>
               }
             />

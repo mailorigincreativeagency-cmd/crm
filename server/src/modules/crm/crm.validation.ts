@@ -95,6 +95,26 @@ const currencySchema = z
   .toUpperCase()
   .regex(/^[A-Z]{3}$/, "Currency must be a 3-letter ISO code");
 
+export const CONSENT_STATUSES = ["UNKNOWN", "GRANTED", "WITHDRAWN"] as const;
+export const CONSENT_CHANNELS = ["CALL", "WHATSAPP", "EMAIL", "ALL"] as const;
+export const VERTICAL_TYPES = ["EDUCATION", "SALES", "BPO"] as const;
+
+export const updateSetupSchema = z.object({
+  verticalType: z.enum(VERTICAL_TYPES),
+  services: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+  applyDefaultStages: z.boolean().optional(),
+});
+
+export const createConsentLogSchema = z.object({
+  entityType: z.enum(["LEAD", "CONTACT"]),
+  entityId: z.string().trim().min(1).max(36),
+  channel: z.enum(CONSENT_CHANNELS),
+  status: z.enum(["GRANTED", "WITHDRAWN"]),
+  purpose: optionalNullableString(255),
+  source: optionalNullableString(100),
+  proofNote: optionalNullableString(2000),
+});
+
 export const createLeadSchema = z.object({
   fullName: z.string().trim().min(1, "Full name is required").max(150),
   companyName: optionalNullableString(200),
@@ -105,6 +125,11 @@ export const createLeadSchema = z.object({
   budget: optionalNullableMoney,
   source: z.enum(LEAD_SOURCES).default("OTHER"),
   status: z.enum(LEAD_STATUSES).default("NEW"),
+  consentStatus: z.enum(CONSENT_STATUSES).optional(),
+  dndCall: z.boolean().optional(),
+  dndWhatsapp: z.boolean().optional(),
+  dndEmail: z.boolean().optional(),
+  consentSource: optionalNullableString(100),
   notes: optionalNullableString(10000),
   ownerId: optionalNullableUuid,
 });
@@ -120,6 +145,11 @@ export const updateLeadSchema = z
     budget: optionalNullableMoney,
     source: z.enum(LEAD_SOURCES).optional(),
     status: z.enum(LEAD_STATUSES).optional(),
+    consentStatus: z.enum(CONSENT_STATUSES).optional(),
+    dndCall: z.boolean().optional(),
+    dndWhatsapp: z.boolean().optional(),
+    dndEmail: z.boolean().optional(),
+    consentSource: optionalNullableString(100),
     notes: optionalNullableString(10000),
     ownerId: optionalNullableUuid,
   })
@@ -177,6 +207,11 @@ export const createContactSchema = z.object({
   jobTitle: optionalNullableString(120),
   isPrimary: z.boolean().default(false),
   isClientVisible: z.boolean().default(false),
+  consentStatus: z.enum(CONSENT_STATUSES).optional(),
+  dndCall: z.boolean().optional(),
+  dndWhatsapp: z.boolean().optional(),
+  dndEmail: z.boolean().optional(),
+  consentSource: optionalNullableString(100),
   ownerId: optionalNullableUuid,
 });
 
@@ -191,6 +226,11 @@ export const updateContactSchema = z
     jobTitle: optionalNullableString(120),
     isPrimary: z.boolean().optional(),
     isClientVisible: z.boolean().optional(),
+    consentStatus: z.enum(CONSENT_STATUSES).optional(),
+    dndCall: z.boolean().optional(),
+    dndWhatsapp: z.boolean().optional(),
+    dndEmail: z.boolean().optional(),
+    consentSource: optionalNullableString(100),
     ownerId: optionalNullableUuid,
   })
   .refine((v) => Object.keys(v).length > 0, "No fields provided to update");
