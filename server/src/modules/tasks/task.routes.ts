@@ -2,12 +2,15 @@
 import { Router } from "express";
 import { TaskController } from "./task.controller";
 import { taskAttachmentController } from "./task-attachment.controller";
-import { authenticate } from "../../middlewares/auth.middleware";
+import {
+  authenticate,
+  requireInternalUser,
+} from "../../middlewares/auth.middleware";
 
 const router = Router();
 const taskController = new TaskController();
 
-router.use(authenticate);
+router.use(authenticate, requireInternalUser);
 
 router.get("/", taskController.getTasks);
 router.get("/teams", taskController.getTeams);

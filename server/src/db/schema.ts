@@ -15,6 +15,8 @@ import {
   bigint,
   date,
   decimal,
+  char,
+  type AnyMySqlColumn,
 } from "drizzle-orm/mysql-core";
 import { relations, sql } from "drizzle-orm";
 import { foreignKey } from "drizzle-orm/mysql-core";
@@ -124,50 +126,65 @@ export const userPermissions = mysqlTable(
 );
 
 // Users
-export const users = mysqlTable("users", {
-  id: varchar("id", { length: 36 })
-    .primaryKey()
-    .default(sql`(UUID())`),
-  email: varchar("email", { length: 255 }).notNull().unique(),
-  name: varchar("name", { length: 150 }).notNull(),
-  phone: varchar("phone", { length: 20 }),
-  password: text("password").notNull(),
+export const users = mysqlTable(
+  "users",
+  {
+    id: varchar("id", { length: 36 })
+      .primaryKey()
+      .default(sql`(UUID())`),
+    email: varchar("email", { length: 255 }).notNull().unique(),
+    name: varchar("name", { length: 150 }).notNull(),
+    phone: varchar("phone", { length: 20 }),
+    password: text("password").notNull(),
 
-  emailVerified: boolean("email_verified").default(false),
-  emailVerificationToken: text("email_verification_token"),
-  emailVerificationExpires: timestamp("email_verification_expires", {
-    mode: "date",
-  }),
-  passwordResetToken: text("password_reset_token"),
-  passwordResetExpires: timestamp("password_reset_expires", {
-    mode: "date",
-  }),
-  refreshToken: text("refresh_token"),
-  lastLoginAt: timestamp("last_login_at", {
-    mode: "date",
-  }),
-  lastLoginIp: varchar("last_login_ip", { length: 45 }),
+    userType: mysqlEnum("user_type", ["INTERNAL", "CLIENT"])
+      .default("INTERNAL")
+      .notNull(),
+    companyId: varchar("company_id", { length: 36 }).references(
+      (): AnyMySqlColumn => companies.id,
+      { onDelete: "restrict" },
+    ),
 
-  avatar: varchar("avatar", { length: 500 }),
-  employmentType: mysqlEnum("employment_type", [
-    "Full-time",
-    "Contract",
-    "Remote",
-  ]).default("Full-time"),
-  isActive: mysqlEnum("is_active", ["Active", "Deactivated"])
-    .default("Deactivated")
-    .notNull(),
-  createdAt: timestamp("created_at", {
-    mode: "date",
-  })
-    .defaultNow()
-    .notNull(),
-  updatedAt: timestamp("updated_at", {
-    mode: "date",
-  })
-    .defaultNow()
-    .onUpdateNow(),
-});
+    emailVerified: boolean("email_verified").default(false),
+    emailVerificationToken: text("email_verification_token"),
+    emailVerificationExpires: timestamp("email_verification_expires", {
+      mode: "date",
+    }),
+    passwordResetToken: text("password_reset_token"),
+    passwordResetExpires: timestamp("password_reset_expires", {
+      mode: "date",
+    }),
+    refreshToken: text("refresh_token"),
+    lastLoginAt: timestamp("last_login_at", {
+      mode: "date",
+    }),
+    lastLoginIp: varchar("last_login_ip", { length: 45 }),
+
+    avatar: varchar("avatar", { length: 500 }),
+    employmentType: mysqlEnum("employment_type", [
+      "Full-time",
+      "Contract",
+      "Remote",
+    ]).default("Full-time"),
+    isActive: mysqlEnum("is_active", ["Active", "Deactivated"])
+      .default("Deactivated")
+      .notNull(),
+    createdAt: timestamp("created_at", {
+      mode: "date",
+    })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", {
+      mode: "date",
+    })
+      .defaultNow()
+      .onUpdateNow(),
+  },
+  (table) => [
+    index("users_user_type_idx").on(table.userType),
+    index("users_company_idx").on(table.companyId),
+  ],
+);
 
 // Teams
 export const teams = mysqlTable("teams", {
@@ -222,6 +239,15 @@ export const tasks = mysqlTable(
       () => users.id,
     ),
     parentTaskId: varchar("parent_task_id", { length: 36 }),
+    crmEntityType: mysqlEnum("crm_entity_type", [
+      "LEAD",
+      "COMPANY",
+      "CONTACT",
+      "DEAL",
+    ]),
+    crmEntityId: varchar("crm_entity_id", { length: 36 }),
+    companyId: varchar("company_id", { length: 36 }),
+    isClientVisible: boolean("is_client_visible").default(false).notNull(),
     createdAt: timestamp("created_at", {
       mode: "date",
     })
@@ -239,6 +265,17 @@ export const tasks = mysqlTable(
     index("tasks_status_idx").on(table.status),
     index("tasks_parent_idx").on(table.parentTaskId),
     index("tasks_ws_parent_idx").on(table.workspaceId, table.parentTaskId),
+    index("tasks_company_idx").on(table.companyId),
+    index("tasks_crm_entity_idx").on(
+      table.workspaceId,
+      table.crmEntityType,
+      table.crmEntityId,
+    ),
+    foreignKey({
+      name: "fk_tasks_company",
+      columns: [table.companyId],
+      foreignColumns: [companies.id],
+    }).onDelete("set null"),
   ],
 );
 
@@ -586,6 +623,7 @@ export const taskComments = mysqlTable(
       .notNull()
       .references(() => users.id),
     content: text("content").notNull(),
+    isClientVisible: boolean("is_client_visible").default(false).notNull(),
     createdAt: timestamp("created_at", {
       mode: "date",
     })
@@ -614,7 +652,13 @@ export const workspacesRelations = relations(workspaces, ({ many }) => ({
   activityLogs: many(activityLogs),
 }));
 
-export const usersRelations = relations(users, ({ many }) => ({
+export const usersRelations = relations(users, ({ one, many }) => ({
+  company: one(companies, {
+    fields: [users.companyId],
+    references: [companies.id],
+    relationName: "ClientCompany",
+  }),
+  ownedCompanies: many(companies, { relationName: "CompanyOwner" }),
   workspaceMemberships: many(workspaceMembers),
   customPermissions: many(userPermissions),
   assignedTasks: many(tasks, { relationName: "TaskAssignee" }),
@@ -796,6 +840,8 @@ export const userEvents = mysqlTable(
     eventStartUtc: timestamp("event_start_utc", { mode: "date" }),
     reminderAtUtc: timestamp("reminder_at_utc", { mode: "date" }),
     reminderSentAt: timestamp("reminder_sent_at", { mode: "date" }),
+    companyId: varchar("company_id", { length: 36 }),
+    isClientVisible: boolean("is_client_visible").default(false).notNull(),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { mode: "date" })
       .defaultNow()
@@ -805,11 +851,17 @@ export const userEvents = mysqlTable(
   (table) => [
     index("ue_ws_date_idx").on(table.workspaceId, table.eventDate),
     index("ue_ws_creator_idx").on(table.workspaceId, table.createdById),
+    index("ue_company_idx").on(table.companyId),
     index("ue_reminder_due_idx").on(
       table.reminderSentAt,
       table.reminderAtUtc,
       table.eventStartUtc,
     ),
+    foreignKey({
+      name: "fk_ue_company",
+      columns: [table.companyId],
+      foreignColumns: [companies.id],
+    }).onDelete("set null"),
   ],
 );
 
@@ -843,6 +895,7 @@ export const taskAttachments = mysqlTable(
     mimeType: varchar("mime_type", { length: 128 }).notNull(),
     extension: varchar("extension", { length: 20 }).notNull(),
     sizeBytes: bigint("size_bytes", { mode: "number", unsigned: true }).notNull(),
+    isClientVisible: boolean("is_client_visible").default(false).notNull(),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
   },
   (table) => [
@@ -1134,3 +1187,430 @@ export const mcpIdempotencyKeys = mysqlTable(
     }).onDelete("cascade"),
   ],
 );
+
+// ==================== ORIGIN CRM (v1 TABLES) ====================
+
+export const companies = mysqlTable(
+  "companies",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+    name: varchar("name", { length: 200 }).notNull(),
+    industry: varchar("industry", { length: 120 }),
+    website: varchar("website", { length: 255 }),
+    phone: varchar("phone", { length: 40 }),
+    email: varchar("email", { length: 255 }),
+    address: text("address"),
+    status: mysqlEnum("status", ["PROSPECT", "ACTIVE", "INACTIVE"])
+      .default("PROSPECT")
+      .notNull(),
+    ownerId: varchar("owner_id", { length: 36 }),
+    createdById: varchar("created_by_id", { length: 36 }),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { mode: "date" })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [
+    index("companies_ws_idx").on(table.workspaceId),
+    index("companies_ws_status_idx").on(table.workspaceId, table.status),
+    index("companies_ws_name_idx").on(table.workspaceId, table.name),
+    index("companies_owner_idx").on(table.ownerId),
+    foreignKey({
+      name: "fk_companies_ws",
+      columns: [table.workspaceId],
+      foreignColumns: [workspaces.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "fk_companies_owner",
+      columns: [table.ownerId],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "fk_companies_created_by",
+      columns: [table.createdById],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
+  ],
+);
+
+export const contacts = mysqlTable(
+  "contacts",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+    companyId: varchar("company_id", { length: 36 }),
+    firstName: varchar("first_name", { length: 100 }).notNull(),
+    lastName: varchar("last_name", { length: 100 }),
+    email: varchar("email", { length: 255 }),
+    phone: varchar("phone", { length: 40 }),
+    jobTitle: varchar("job_title", { length: 120 }),
+    isPrimary: boolean("is_primary").default(false).notNull(),
+    isClientVisible: boolean("is_client_visible").default(false).notNull(),
+    ownerId: varchar("owner_id", { length: 36 }),
+    createdById: varchar("created_by_id", { length: 36 }),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { mode: "date" })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [
+    index("contacts_ws_idx").on(table.workspaceId),
+    index("contacts_company_idx").on(table.companyId),
+    index("contacts_ws_email_idx").on(table.workspaceId, table.email),
+    index("contacts_owner_idx").on(table.ownerId),
+    foreignKey({
+      name: "fk_contacts_ws",
+      columns: [table.workspaceId],
+      foreignColumns: [workspaces.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "fk_contacts_company",
+      columns: [table.companyId],
+      foreignColumns: [companies.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "fk_contacts_owner",
+      columns: [table.ownerId],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "fk_contacts_created_by",
+      columns: [table.createdById],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
+  ],
+);
+
+export const pipelineStages = mysqlTable(
+  "pipeline_stages",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+    name: varchar("name", { length: 100 }).notNull(),
+    position: int("position").default(0).notNull(),
+    color: varchar("color", { length: 20 }),
+    isWon: boolean("is_won").default(false).notNull(),
+    isLost: boolean("is_lost").default(false).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { mode: "date" })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [
+    unique("pipeline_stages_ws_name_unique").on(table.workspaceId, table.name),
+    index("pipeline_stages_ws_pos_idx").on(table.workspaceId, table.position),
+    foreignKey({
+      name: "fk_pipeline_stages_ws",
+      columns: [table.workspaceId],
+      foreignColumns: [workspaces.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+export const deals = mysqlTable(
+  "deals",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+    companyId: varchar("company_id", { length: 36 }),
+    primaryContactId: varchar("primary_contact_id", { length: 36 }),
+    stageId: varchar("stage_id", { length: 36 }).notNull(),
+    title: varchar("title", { length: 255 }).notNull(),
+    value: decimal("value", { precision: 15, scale: 2 })
+      .default("0.00")
+      .notNull(),
+    currency: char("currency", { length: 3 }).default("INR").notNull(),
+    expectedCloseDate: date("expected_close_date", { mode: "string" }),
+    status: mysqlEnum("status", ["OPEN", "WON", "LOST"])
+      .default("OPEN")
+      .notNull(),
+    lostReason: text("lost_reason"),
+    position: int("position").default(0).notNull(),
+    ownerId: varchar("owner_id", { length: 36 }),
+    createdById: varchar("created_by_id", { length: 36 }),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { mode: "date" })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [
+    index("deals_ws_idx").on(table.workspaceId),
+    index("deals_ws_stage_pos_idx").on(
+      table.workspaceId,
+      table.stageId,
+      table.position,
+    ),
+    index("deals_company_idx").on(table.companyId),
+    index("deals_primary_contact_idx").on(table.primaryContactId),
+    index("deals_ws_status_idx").on(table.workspaceId, table.status),
+    index("deals_owner_idx").on(table.ownerId),
+    foreignKey({
+      name: "fk_deals_ws",
+      columns: [table.workspaceId],
+      foreignColumns: [workspaces.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "fk_deals_company",
+      columns: [table.companyId],
+      foreignColumns: [companies.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "fk_deals_primary_contact",
+      columns: [table.primaryContactId],
+      foreignColumns: [contacts.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "fk_deals_stage",
+      columns: [table.stageId],
+      foreignColumns: [pipelineStages.id],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "fk_deals_owner",
+      columns: [table.ownerId],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "fk_deals_created_by",
+      columns: [table.createdById],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
+  ],
+);
+
+export const leads = mysqlTable(
+  "leads",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+    fullName: varchar("full_name", { length: 150 }).notNull(),
+    companyName: varchar("company_name", { length: 200 }),
+    email: varchar("email", { length: 255 }),
+    phone: varchar("phone", { length: 40 }),
+    source: mysqlEnum("source", [
+      "WEBSITE",
+      "REFERRAL",
+      "OUTBOUND",
+      "SOCIAL",
+      "OTHER",
+    ])
+      .default("OTHER")
+      .notNull(),
+    status: mysqlEnum("status", [
+      "NEW",
+      "CONTACTED",
+      "QUALIFIED",
+      "UNQUALIFIED",
+      "CONVERTED",
+    ])
+      .default("NEW")
+      .notNull(),
+    notes: text("notes"),
+    ownerId: varchar("owner_id", { length: 36 }),
+    convertedCompanyId: varchar("converted_company_id", { length: 36 }),
+    convertedContactId: varchar("converted_contact_id", { length: 36 }),
+    convertedDealId: varchar("converted_deal_id", { length: 36 }),
+    convertedAt: timestamp("converted_at", { mode: "date" }),
+    createdById: varchar("created_by_id", { length: 36 }),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { mode: "date" })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [
+    index("leads_ws_idx").on(table.workspaceId),
+    index("leads_ws_status_idx").on(table.workspaceId, table.status),
+    index("leads_ws_email_idx").on(table.workspaceId, table.email),
+    index("leads_owner_idx").on(table.ownerId),
+    foreignKey({
+      name: "fk_leads_ws",
+      columns: [table.workspaceId],
+      foreignColumns: [workspaces.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "fk_leads_owner",
+      columns: [table.ownerId],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "fk_leads_conv_company",
+      columns: [table.convertedCompanyId],
+      foreignColumns: [companies.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "fk_leads_conv_contact",
+      columns: [table.convertedContactId],
+      foreignColumns: [contacts.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "fk_leads_conv_deal",
+      columns: [table.convertedDealId],
+      foreignColumns: [deals.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "fk_leads_created_by",
+      columns: [table.createdById],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
+  ],
+);
+
+export const crmActivities = mysqlTable(
+  "crm_activities",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+    entityType: mysqlEnum("entity_type", [
+      "LEAD",
+      "COMPANY",
+      "CONTACT",
+      "DEAL",
+    ]).notNull(),
+    entityId: varchar("entity_id", { length: 36 }).notNull(),
+    type: mysqlEnum("type", [
+      "NOTE",
+      "CALL",
+      "EMAIL",
+      "MEETING",
+      "STATUS_CHANGE",
+    ]).notNull(),
+    subject: varchar("subject", { length: 255 }),
+    body: text("body"),
+    visibility: mysqlEnum("visibility", ["INTERNAL", "CLIENT"])
+      .default("INTERNAL")
+      .notNull(),
+    createdById: varchar("created_by_id", { length: 36 }),
+    occurredAt: timestamp("occurred_at", { mode: "date" })
+      .defaultNow()
+      .notNull(),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { mode: "date" })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [
+    index("crm_act_ws_entity_idx").on(
+      table.workspaceId,
+      table.entityType,
+      table.entityId,
+      table.occurredAt,
+    ),
+    index("crm_act_ws_vis_idx").on(table.workspaceId, table.visibility),
+    index("crm_act_created_by_idx").on(table.createdById),
+    foreignKey({
+      name: "fk_crm_act_ws",
+      columns: [table.workspaceId],
+      foreignColumns: [workspaces.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "fk_crm_act_created_by",
+      columns: [table.createdById],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
+  ],
+);
+
+export const companiesRelations = relations(companies, ({ one, many }) => ({
+  workspace: one(workspaces, {
+    fields: [companies.workspaceId],
+    references: [workspaces.id],
+  }),
+  owner: one(users, {
+    fields: [companies.ownerId],
+    references: [users.id],
+    relationName: "CompanyOwner",
+  }),
+  contacts: many(contacts),
+  deals: many(deals),
+  clientUsers: many(users, { relationName: "ClientCompany" }),
+}));
+
+export const contactsRelations = relations(contacts, ({ one }) => ({
+  workspace: one(workspaces, {
+    fields: [contacts.workspaceId],
+    references: [workspaces.id],
+  }),
+  company: one(companies, {
+    fields: [contacts.companyId],
+    references: [companies.id],
+  }),
+  owner: one(users, {
+    fields: [contacts.ownerId],
+    references: [users.id],
+  }),
+}));
+
+export const pipelineStagesRelations = relations(
+  pipelineStages,
+  ({ one, many }) => ({
+    workspace: one(workspaces, {
+      fields: [pipelineStages.workspaceId],
+      references: [workspaces.id],
+    }),
+    deals: many(deals),
+  }),
+);
+
+export const dealsRelations = relations(deals, ({ one }) => ({
+  workspace: one(workspaces, {
+    fields: [deals.workspaceId],
+    references: [workspaces.id],
+  }),
+  company: one(companies, {
+    fields: [deals.companyId],
+    references: [companies.id],
+  }),
+  primaryContact: one(contacts, {
+    fields: [deals.primaryContactId],
+    references: [contacts.id],
+  }),
+  stage: one(pipelineStages, {
+    fields: [deals.stageId],
+    references: [pipelineStages.id],
+  }),
+  owner: one(users, {
+    fields: [deals.ownerId],
+    references: [users.id],
+  }),
+}));
+
+export const leadsRelations = relations(leads, ({ one }) => ({
+  workspace: one(workspaces, {
+    fields: [leads.workspaceId],
+    references: [workspaces.id],
+  }),
+  owner: one(users, {
+    fields: [leads.ownerId],
+    references: [users.id],
+  }),
+  convertedCompany: one(companies, {
+    fields: [leads.convertedCompanyId],
+    references: [companies.id],
+  }),
+  convertedContact: one(contacts, {
+    fields: [leads.convertedContactId],
+    references: [contacts.id],
+  }),
+  convertedDeal: one(deals, {
+    fields: [leads.convertedDealId],
+    references: [deals.id],
+  }),
+}));
+
+export const crmActivitiesRelations = relations(crmActivities, ({ one }) => ({
+  workspace: one(workspaces, {
+    fields: [crmActivities.workspaceId],
+    references: [workspaces.id],
+  }),
+  createdBy: one(users, {
+    fields: [crmActivities.createdById],
+    references: [users.id],
+  }),
+}));

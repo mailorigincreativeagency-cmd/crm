@@ -3,13 +3,14 @@ import { Router } from "express";
 import { AnalyticsController } from "./analytics.controller";
 import {
   authenticate,
+  requireInternalUser,
   requirePermission,
 } from "../../middlewares/auth.middleware";
 
 const router = Router();
 const analyticsController = new AnalyticsController();
 
-router.use(authenticate);
+router.use(authenticate, requireInternalUser);
 router.use(requirePermission("analytics"));
 
 router.get("/kpi", analyticsController.getKPI);

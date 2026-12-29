@@ -216,6 +216,8 @@ export class AuthService {
         avatar: users.avatar,
         isActive: users.isActive,
         emailVerified: users.emailVerified,
+        userType: users.userType,
+        companyId: users.companyId,
         phone: users.phone,
         lastLoginAt: users.lastLoginAt,
         lastLoginIp: users.lastLoginIp,
@@ -361,6 +363,8 @@ export class AuthService {
         permissions: userWithPerms.permissions,
         avatarInitials,
         emailVerified: user.emailVerified,
+        userType: user.userType,
+        companyId: user.companyId ?? null,
 
         // UPDATED: Return the CURRENT login information.
         // Previously this returned user.lastLoginAt/user.lastLoginIp,
@@ -579,6 +583,8 @@ export class AuthService {
         email: users.email,
         name: users.name,
         emailVerified: users.emailVerified,
+        userType: users.userType,
+        companyId: users.companyId,
         avatar: users.avatar,
       })
       .from(users)
@@ -627,6 +633,8 @@ export class AuthService {
         workspaceId: "",
         permissions: [],
         emailVerified: user.emailVerified,
+        userType: user.userType,
+        companyId: user.companyId ?? null,
         avatar: user.avatar,
       };
     }
@@ -680,6 +688,8 @@ export class AuthService {
       workspaceId: member.workspaceId,
       permissions: permissionsArray,
       emailVerified: user.emailVerified,
+      userType: user.userType,
+      companyId: user.companyId ?? null,
       avatar: user.avatar,
     };
   }

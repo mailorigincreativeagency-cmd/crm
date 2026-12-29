@@ -43,6 +43,8 @@ export interface AuthResponse {
     permissions: string[];
     avatarInitials: string;
     emailVerified: boolean;
+    userType: "INTERNAL" | "CLIENT";
+    companyId: string | null;
     lastLoginAt?: string | null;
     lastLoginIp?: string | null;
     workspaces: {
@@ -70,6 +72,8 @@ export interface UserWithPermissions {
   workspaceName?: string; // ✅ ADDED
   permissions: string[];
   emailVerified: boolean | null;
+  userType: "INTERNAL" | "CLIENT";
+  companyId: string | null;
   phone?: string | null; // ✅ ADDED
   avatar?: string | null; // ✅ ADDED
 }

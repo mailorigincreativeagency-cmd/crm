@@ -18,6 +18,8 @@ declare global {
         role: string; // ✅ Added role name
         permissions: string[];
         emailVerified: boolean;
+        userType: "INTERNAL" | "CLIENT";
+        companyId: string | null;
         teamId?: string | null;
         team?: string | null;
       };
@@ -133,6 +135,8 @@ export async function authenticate(
       role: userWithPerms.role,
       permissions: userWithPerms.permissions,
       emailVerified: userWithPerms.emailVerified ?? false,
+      userType: userWithPerms.userType,
+      companyId: userWithPerms.companyId ?? null,
       teamId: userTeamId,
       team: userTeam,
     };
@@ -172,6 +176,28 @@ export function requirePermission(permission: string) {
 
     next();
   };
+}
+
+export function requireInternalUser(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  if (!req.user) {
+    return res.status(401).json({ success: false, error: "Unauthorized" });
+  }
+
+  // Default deny: only explicit INTERNAL accounts may access internal routes.
+  if (req.user.userType !== "INTERNAL") {
+    return res.status(403).json({
+      success: false,
+      error: "Forbidden",
+      code: "INTERNAL_ONLY",
+      message: "This resource is restricted to internal team members.",
+    });
+  }
+
+  next();
 }
 
 export function requireAdmin(

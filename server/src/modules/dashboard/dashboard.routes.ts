@@ -1,12 +1,15 @@
 // src/modules/dashboard/dashboard.routes.ts
 import { Router } from "express";
 import { DashboardController } from "./dashboard.controller";
-import { authenticate } from "../../middlewares/auth.middleware";
+import {
+  authenticate,
+  requireInternalUser,
+} from "../../middlewares/auth.middleware";
 
 const router = Router();
 const dashboardController = new DashboardController();
 
-router.use(authenticate);
+router.use(authenticate, requireInternalUser);
 
 router.get("/overview", dashboardController.getOverview);
 router.get("/active-tasks", dashboardController.getActiveTasks);

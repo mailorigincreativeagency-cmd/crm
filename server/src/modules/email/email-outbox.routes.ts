@@ -1,13 +1,14 @@
 import { Router, Request, Response, NextFunction } from "express";
 import {
   authenticate,
+  requireInternalUser,
   requirePermission,
 } from "../../middlewares/auth.middleware";
 import { emailOutboxService } from "./email-outbox.service";
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, requireInternalUser);
 router.use(requirePermission("user_management"));
 
 router.get("/", async (req: Request, res: Response, next: NextFunction) => {

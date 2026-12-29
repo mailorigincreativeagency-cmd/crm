@@ -4,13 +4,14 @@ import { EmailController } from "./email.controller";
 import { handleEmailImageUpload } from "./email.assets";
 import {
   authenticate,
+  requireInternalUser,
   requirePermission,
 } from "../../middlewares/auth.middleware";
 
 const router = Router();
 const emailController = new EmailController();
 
-router.use(authenticate);
+router.use(authenticate, requireInternalUser);
 router.use(requirePermission("email_center"));
 
 // Templates

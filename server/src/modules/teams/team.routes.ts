@@ -3,13 +3,14 @@ import { Router } from "express";
 import { TeamController } from "./team.controller";
 import {
   authenticate,
+  requireInternalUser,
   requirePermission,
 } from "../../middlewares/auth.middleware";
 
 const router = Router();
 const teamController = new TeamController();
 
-router.use(authenticate);
+router.use(authenticate, requireInternalUser);
 
 router.get("/", teamController.getTeams);
 router.get("/available-users", teamController.getAvailableUsers);

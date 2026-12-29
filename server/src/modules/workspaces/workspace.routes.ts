@@ -1,11 +1,15 @@
 // src/modules/workspaces/workspace.routes.ts
 import { Router } from "express";
 import { WorkspaceController } from "./workspace.controller";
-import { authenticate, requireAdmin } from "../../middlewares/auth.middleware";
+import {
+  authenticate,
+  requireAdmin,
+  requireInternalUser,
+} from "../../middlewares/auth.middleware";
 
 const router = Router();
 const workspaceController = new WorkspaceController();
-router.use(authenticate);
+router.use(authenticate, requireInternalUser);
 
 // Single agency workspace: read & update (Admin-only) only.
 // Switch, create, and delete are disabled.

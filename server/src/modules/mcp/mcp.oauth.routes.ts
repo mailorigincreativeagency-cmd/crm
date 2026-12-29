@@ -1,6 +1,10 @@
 import express, { Router } from "express";
 import cors from "cors";
-import { authenticate, requirePermission } from "../../middlewares/auth.middleware";
+import {
+  authenticate,
+  requireInternalUser,
+  requirePermission,
+} from "../../middlewares/auth.middleware";
 import {
   oauthAuthorizeIpLimiter,
   oauthRegisterIpLimiter,
@@ -128,7 +132,7 @@ export function createMcpProtocolRouter(): Router {
  */
 export function createMcpApiRouter(): Router {
   const router = Router();
-  router.use(authenticate);
+  router.use(authenticate, requireInternalUser);
 
   router.get("/consent/:reqId", (req, res, next) =>
     mcpOAuthController.getConsent(req, res, next),

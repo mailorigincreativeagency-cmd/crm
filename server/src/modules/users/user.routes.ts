@@ -4,6 +4,7 @@ import { UserController } from "./user.controller";
 import {
   authenticate,
   requireAdmin,
+  requireInternalUser,
   requirePermission,
 } from "../../middlewares/auth.middleware";
 import { UserService } from "./user.service";
@@ -25,14 +26,20 @@ router.get(
 router.post(
   "/me/avatar",
   authenticate,
+  requireInternalUser,
   handleAvatarUpload,
   userController.uploadMyAvatar,
 );
 
-router.delete("/me/avatar", authenticate, userController.removeMyAvatar);
+router.delete(
+  "/me/avatar",
+  authenticate,
+  requireInternalUser,
+  userController.removeMyAvatar,
+);
 
-// All remaining routes require authentication
-router.use(authenticate);
+// All remaining routes require authentication and internal user access (default deny)
+router.use(authenticate, requireInternalUser);
 
 router.get("/workspace-members", async (req, res, next) => {
   try {

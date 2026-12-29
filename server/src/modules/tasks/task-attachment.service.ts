@@ -209,12 +209,23 @@ export async function authenticateTaskAttachmentView(
       }
       const decoded = verifyAccessToken(token);
       const [user] = await db
-        .select({ id: users.id, isActive: users.isActive })
+        .select({
+          id: users.id,
+          isActive: users.isActive,
+          userType: users.userType,
+        })
         .from(users)
         .where(eq(users.id, decoded.userId))
         .limit(1);
       if (!user || user.isActive !== "Active") {
         return res.status(401).json({ success: false, error: "Unauthorized" });
+      }
+      if (user.userType !== "INTERNAL") {
+        return res.status(403).json({
+          success: false,
+          error: "Forbidden",
+          code: "INTERNAL_ONLY",
+        });
       }
       viewerId = user.id;
       const wsHdr = req.headers["x-workspace-id"];
@@ -228,6 +239,7 @@ export async function authenticateTaskAttachmentView(
         .select({
           id: users.id,
           isActive: users.isActive,
+          userType: users.userType,
           refreshToken: users.refreshToken,
         })
         .from(users)
@@ -235,6 +247,13 @@ export async function authenticateTaskAttachmentView(
         .limit(1);
       if (!user || user.isActive !== "Active" || !user.refreshToken) {
         return res.status(401).json({ success: false, error: "Unauthorized" });
+      }
+      if (user.userType !== "INTERNAL") {
+        return res.status(403).json({
+          success: false,
+          error: "Forbidden",
+          code: "INTERNAL_ONLY",
+        });
       }
       const matches = await argon2.verify(user.refreshToken, cookieToken);
       if (!matches) {

@@ -1,9 +1,12 @@
 import { Router, Request, Response, NextFunction } from "express";
-import { authenticate } from "../../middlewares/auth.middleware";
+import {
+  authenticate,
+  requireInternalUser,
+} from "../../middlewares/auth.middleware";
 import { notificationService } from "./notification.service";
 
 const router = Router();
-router.use(authenticate);
+router.use(authenticate, requireInternalUser);
 
 router.get(
   "/summary",
