@@ -1,0 +1,1 @@
+ALTER TABLE `users` MODIFY COLUMN `is_active` enum('Active','Deactivated') NOT NULL DEFAULT 'Deactivated';

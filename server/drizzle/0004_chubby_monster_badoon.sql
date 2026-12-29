@@ -1,0 +1,1 @@
+ALTER TABLE `workspaces` ADD `timezone` varchar(100) DEFAULT 'UTC' NOT NULL;

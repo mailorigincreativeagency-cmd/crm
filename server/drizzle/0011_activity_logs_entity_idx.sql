@@ -1,0 +1,1 @@
+CREATE INDEX `activity_entity_lookup_idx` ON `activity_logs` (`workspace_id`,`entity_type`,`entity_id`,`created_at`);

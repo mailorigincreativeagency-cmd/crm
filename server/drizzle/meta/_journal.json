@@ -1,0 +1,90 @@
+{
+  "version": "7",
+  "dialect": "mysql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "5",
+      "when": 1779705842221,
+      "tag": "0000_awesome_shen",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1779939445290,
+      "tag": "0001_mature_dormammu",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1780301073854,
+      "tag": "0002_wakeful_gunslinger",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "5",
+      "when": 1780484412056,
+      "tag": "0003_chubby_vivisector",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1781331705949,
+      "tag": "0004_chubby_monster_badoon",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1789122721938,
+      "tag": "0005_acoustic_felicia_hardy",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1789198025179,
+      "tag": "0006_chilly_mentallo",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "5",
+      "when": 1790349006844,
+      "tag": "0007_brave_thor",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "5",
+      "when": 1790691210571,
+      "tag": "0008_secret_salo",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "5",
+      "when": 1795169859381,
+      "tag": "0009_strong_kabuki",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "5",
+      "when": 1798184825767,
+      "tag": "0010_html_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "5",
+      "when": 1798192655475,
+      "tag": "0011_activity_logs_entity_idx",
+      "breakpoints": true
+    }
+  ]
+}

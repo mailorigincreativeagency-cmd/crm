@@ -1,0 +1,19 @@
+name: taskflow
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: taskflow_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: myapp_db
+      MYSQL_USER: appuser
+      MYSQL_PASSWORD: apppassword
+    ports:
+      - "3307:3306"
+    volumes:
+      - taskflow_mysql_data:/var/lib/mysql
+
+volumes:
+  taskflow_mysql_data:
