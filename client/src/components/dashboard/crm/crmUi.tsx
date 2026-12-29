@@ -138,13 +138,16 @@ export function ConfirmDeleteDialog({
 }: ConfirmDeleteDialogProps) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent className="max-w-[calc(100%-2rem)] sm:max-w-md">
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={loading} className="cursor-pointer">
+          <AlertDialogCancel
+            disabled={loading}
+            className="min-h-[44px] w-full cursor-pointer sm:min-h-[36px] sm:w-auto"
+          >
             Cancel
           </AlertDialogCancel>
           <AlertDialogAction
@@ -153,7 +156,7 @@ export function ConfirmDeleteDialog({
               e.preventDefault();
               void onConfirm();
             }}
-            className="cursor-pointer bg-rose-600 text-white hover:bg-rose-700"
+            className="min-h-[44px] w-full cursor-pointer bg-rose-600 text-white hover:bg-rose-700 sm:min-h-[36px] sm:w-auto"
           >
             {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {confirmLabel}

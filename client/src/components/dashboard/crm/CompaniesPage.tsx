@@ -144,114 +144,123 @@ export function CompanyFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={responsiveDialogClass("max-w-xl")}>
-        <DialogHeader>
+      <DialogContent className={responsiveDialogClass("sm:max-w-xl")}>
+        <DialogHeader className="shrink-0 border-b border-border bg-background px-4 py-4 pr-12 text-left sm:px-6">
           <DialogTitle>{company ? "Edit Company" : "New Company"}</DialogTitle>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <form
+          onSubmit={handleSubmit}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <Label className="mb-1.5 block text-xs">Company Name *</Label>
+                <Input
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="e.g. Northstar Digital"
+                  required
+                />
+              </div>
+              <div>
+                <Label className="mb-1.5 block text-xs">Industry</Label>
+                <Input
+                  value={form.industry}
+                  onChange={(e) => setForm({ ...form, industry: e.target.value })}
+                  placeholder="e.g. E-commerce"
+                />
+              </div>
+              <div>
+                <Label className="mb-1.5 block text-xs">Email</Label>
+                <Input
+                  type="email"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  placeholder="hello@company.com"
+                />
+              </div>
+              <div>
+                <Label className="mb-1.5 block text-xs">Phone</Label>
+                <Input
+                  value={form.phone}
+                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  placeholder="+91 98..."
+                />
+              </div>
+              <div>
+                <Label className="mb-1.5 block text-xs">Website</Label>
+                <Input
+                  type="url"
+                  value={form.website}
+                  onChange={(e) => setForm({ ...form, website: e.target.value })}
+                  placeholder="https://company.com"
+                />
+              </div>
+              <div>
+                <Label className="mb-1.5 block text-xs">Status</Label>
+                <Select
+                  value={form.status}
+                  onValueChange={(v) => setForm({ ...form, status: v as CompanyStatus })}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {COMPANY_STATUS_OPTIONS.map((o) => (
+                      <SelectItem key={o.value} value={o.value}>
+                        {o.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="sm:col-span-2">
+                <Label className="mb-1.5 block text-xs">Owner</Label>
+                <Select
+                  value={form.ownerId || "__default__"}
+                  onValueChange={(v) =>
+                    setForm({ ...form, ownerId: v === "__default__" ? "" : v })
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Assign to me" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__default__">Assign to me</SelectItem>
+                    {owners.map((u) => (
+                      <SelectItem key={u.id} value={u.id}>
+                        {u.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
             <div>
-              <Label className="mb-1.5 block text-xs">Company Name *</Label>
-              <Input
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder="e.g. Northstar Digital"
-                required
+              <Label className="mb-1.5 block text-xs">Address</Label>
+              <Textarea
+                value={form.address}
+                onChange={(e) => setForm({ ...form, address: e.target.value })}
+                rows={2}
+                placeholder="City, state, postal code..."
               />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Industry</Label>
-              <Input
-                value={form.industry}
-                onChange={(e) => setForm({ ...form, industry: e.target.value })}
-                placeholder="e.g. E-commerce"
-              />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Email</Label>
-              <Input
-                type="email"
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                placeholder="hello@company.com"
-              />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Phone</Label>
-              <Input
-                value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                placeholder="+91 98..."
-              />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Website</Label>
-              <Input
-                type="url"
-                value={form.website}
-                onChange={(e) => setForm({ ...form, website: e.target.value })}
-                placeholder="https://company.com"
-              />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Status</Label>
-              <Select
-                value={form.status}
-                onValueChange={(v) => setForm({ ...form, status: v as CompanyStatus })}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {COMPANY_STATUS_OPTIONS.map((o) => (
-                    <SelectItem key={o.value} value={o.value}>
-                      {o.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="sm:col-span-2">
-              <Label className="mb-1.5 block text-xs">Owner</Label>
-              <Select
-                value={form.ownerId || "__default__"}
-                onValueChange={(v) =>
-                  setForm({ ...form, ownerId: v === "__default__" ? "" : v })
-                }
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Assign to me" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__default__">Assign to me</SelectItem>
-                  {owners.map((u) => (
-                    <SelectItem key={u.id} value={u.id}>
-                      {u.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             </div>
           </div>
-          <div>
-            <Label className="mb-1.5 block text-xs">Address</Label>
-            <Textarea
-              value={form.address}
-              onChange={(e) => setForm({ ...form, address: e.target.value })}
-              rows={2}
-              placeholder="City, state, postal code..."
-            />
-          </div>
-          <DialogFooter>
+          <DialogFooter className="mx-0 mb-0 shrink-0 rounded-none border-t border-border bg-muted/40 px-4 py-3 sm:rounded-b-xl sm:px-6">
             <Button
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              className="cursor-pointer"
+              className="min-h-[44px] w-full cursor-pointer sm:min-h-[36px] sm:w-auto"
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={saving} className="cursor-pointer">
+            <Button
+              type="submit"
+              disabled={saving}
+              className="min-h-[44px] w-full cursor-pointer sm:min-h-[36px] sm:w-auto"
+            >
               {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {company ? "Save Changes" : "Create Company"}
             </Button>

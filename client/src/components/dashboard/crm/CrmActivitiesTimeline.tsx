@@ -371,76 +371,81 @@ export function CrmActivitiesTimeline({
 
       {/* Edit Dialog */}
       <Dialog open={Boolean(editing)} onOpenChange={(o) => !o && setEditing(null)}>
-        <DialogContent className={responsiveDialogClass("max-w-lg")}>
-          <DialogHeader>
+        <DialogContent className={responsiveDialogClass("sm:max-w-lg")}>
+          <DialogHeader className="shrink-0 border-b border-border bg-background px-4 py-4 pr-12 text-left sm:px-6">
             <DialogTitle>Edit Note</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleEditSave} className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <Label className="mb-1.5 block text-xs">Type</Label>
-                <Select
-                  value={editType}
-                  onValueChange={(v) => setEditType(v as CrmActivityType)}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="NOTE">Note</SelectItem>
-                    <SelectItem value="CALL">Call</SelectItem>
-                    <SelectItem value="EMAIL">Email</SelectItem>
-                    <SelectItem value="MEETING">Meeting</SelectItem>
-                    <SelectItem value="STATUS_CHANGE">Status change</SelectItem>
-                  </SelectContent>
-                </Select>
+          <form
+            onSubmit={handleEditSave}
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          >
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <Label className="mb-1.5 block text-xs">Type</Label>
+                  <Select
+                    value={editType}
+                    onValueChange={(v) => setEditType(v as CrmActivityType)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="NOTE">Note</SelectItem>
+                      <SelectItem value="CALL">Call</SelectItem>
+                      <SelectItem value="EMAIL">Email</SelectItem>
+                      <SelectItem value="MEETING">Meeting</SelectItem>
+                      <SelectItem value="STATUS_CHANGE">Status change</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label className="mb-1.5 block text-xs">Visibility</Label>
+                  <Select
+                    value={editVisibility}
+                    onValueChange={(v) => setEditVisibility(v as CrmVisibility)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="INTERNAL">Internal only</SelectItem>
+                      <SelectItem value="CLIENT">Client visible</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
               <div>
-                <Label className="mb-1.5 block text-xs">Visibility</Label>
-                <Select
-                  value={editVisibility}
-                  onValueChange={(v) => setEditVisibility(v as CrmVisibility)}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="INTERNAL">Internal only</SelectItem>
-                    <SelectItem value="CLIENT">Client visible</SelectItem>
-                  </SelectContent>
-                </Select>
+                <Label className="mb-1.5 block text-xs">Subject (optional)</Label>
+                <Input
+                  value={editSubject}
+                  onChange={(e) => setEditSubject(e.target.value)}
+                  maxLength={255}
+                />
+              </div>
+              <div>
+                <Label className="mb-1.5 block text-xs">Details</Label>
+                <Textarea
+                  value={editBody}
+                  onChange={(e) => setEditBody(e.target.value)}
+                  rows={4}
+                  required
+                />
               </div>
             </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Subject (optional)</Label>
-              <Input
-                value={editSubject}
-                onChange={(e) => setEditSubject(e.target.value)}
-                maxLength={255}
-              />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Details</Label>
-              <Textarea
-                value={editBody}
-                onChange={(e) => setEditBody(e.target.value)}
-                rows={4}
-                required
-              />
-            </div>
-            <DialogFooter>
+            <DialogFooter className="mx-0 mb-0 shrink-0 rounded-none border-t border-border bg-muted/40 px-4 py-3 sm:rounded-b-xl sm:px-6">
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => setEditing(null)}
-                className="cursor-pointer"
+                className="min-h-[44px] w-full cursor-pointer sm:min-h-[36px] sm:w-auto"
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
                 disabled={editSaving || !editBody.trim()}
-                className="cursor-pointer"
+                className="min-h-[44px] w-full cursor-pointer sm:min-h-[36px] sm:w-auto"
               >
                 {editSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Save Changes
