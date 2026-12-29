@@ -219,7 +219,11 @@ importRouter.get(
         String(req.query.format || "csv").toLowerCase() === "xlsx"
           ? "xlsx"
           : "csv";
-      const file = await crmImportService.generateTemplate(fmt);
+      const setup = await crmService.getWorkspaceSetup(req.user!.workspaceId);
+      const file = await crmImportService.generateTemplate(
+        fmt,
+        setup.verticalType,
+      );
       res.setHeader("Content-Type", file.contentType);
       res.setHeader(
         "Content-Disposition",
@@ -371,6 +375,21 @@ leadsRouter.get("/", async (req: Request, res: Response, next: NextFunction) => 
       status: req.query.status ? String(req.query.status) : undefined,
       source: req.query.source ? String(req.query.source) : undefined,
       ownerId: req.query.ownerId ? String(req.query.ownerId) : undefined,
+      city: req.query.city ? String(req.query.city) : undefined,
+      state: req.query.state ? String(req.query.state) : undefined,
+      service: req.query.service ? String(req.query.service) : undefined,
+      courseLevel: req.query.courseLevel
+        ? String(req.query.courseLevel)
+        : undefined,
+      intakeYear: req.query.intakeYear
+        ? String(req.query.intakeYear)
+        : undefined,
+      callOutcome: req.query.callOutcome
+        ? String(req.query.callOutcome)
+        : undefined,
+      preferredLanguage: req.query.preferredLanguage
+        ? String(req.query.preferredLanguage)
+        : undefined,
       customFilters:
         Object.keys(customFilters).length > 0 ? customFilters : undefined,
       page: req.query.page,
@@ -542,6 +561,9 @@ contactsRouter.get(
         search: req.query.search ? String(req.query.search) : undefined,
         companyId: req.query.companyId
           ? String(req.query.companyId)
+          : undefined,
+        contactType: req.query.contactType
+          ? String(req.query.contactType)
           : undefined,
         ownerId: req.query.ownerId ? String(req.query.ownerId) : undefined,
         page: req.query.page,

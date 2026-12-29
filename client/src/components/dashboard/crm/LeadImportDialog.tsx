@@ -37,15 +37,43 @@ import {
   type ImportPreviewResult,
 } from "@/services/crm.service";
 import { formatDateTime } from "./crmUi";
+import { useCrmConfig } from "@/hooks/useCrmConfig";
 
 const FIELD_LABELS: Record<string, string> = {
   fullName: "Full Name *",
   companyName: "Company Name",
   email: "Email",
   phone: "Phone",
+  altPhone: "Alternate Phone",
   city: "City",
+  state: "State",
+  dob: "Date of Birth",
+  guardianName: "Guardian Name",
+  guardianRelation: "Guardian Relation",
+  guardianPhone: "Guardian Phone",
+  guardianEmail: "Guardian Email",
+  lastQualification: "Last Qualification",
+  boardUniversity: "Board / University",
+  passingYear: "Passing Year",
+  marksPercent: "Marks / %",
   service: "Service",
+  courseLevel: "Course Level",
+  intakeYear: "Intake Year",
+  preferredCollege: "Preferred College",
+  preferredCity: "Preferred City",
   budget: "Budget (INR)",
+  designation: "Designation",
+  industry: "Industry",
+  companySize: "Company Size",
+  requirement: "Requirement",
+  expectedValue: "Expected Value (INR)",
+  expectedCloseDate: "Expected Close Date",
+  clientAccount: "Client Account",
+  preferredLanguage: "Preferred Language",
+  callOutcome: "Call Outcome",
+  callbackAt: "Callback Time",
+  callAttempts: "Call Attempts",
+  nextFollowUpAt: "Next Follow-up",
   source: "Source",
   status: "Status",
   notes: "Notes",
@@ -82,6 +110,14 @@ export function LeadImportDialog({
   const [preview, setPreview] = useState<ImportPreviewResult | null>(null);
   const [result, setResult] = useState<ImportConfirmResult | null>(null);
   const [logs, setLogs] = useState<ImportLogRow[]>([]);
+  const { verticalType, terminology } = useCrmConfig();
+
+  const fieldLabel = (field: string) => {
+    if (field === "fullName" && verticalType === "EDUCATION") return "Student Name *";
+    if (field === "phone" && verticalType === "EDUCATION") return "Phone *";
+    if (field === "service") return terminology.service;
+    return FIELD_LABELS[field] || parsed?.customFieldLabels?.[field] || field;
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -96,7 +132,13 @@ export function LeadImportDialog({
   const handleDownloadTemplate = async (format: "csv" | "xlsx") => {
     try {
       const blob = await crmService.downloadImportTemplate(format);
-      saveBlob(blob, `origin-crm-leads-template.${format}`);
+      const stem =
+        verticalType === "EDUCATION"
+          ? "origin-crm-students-template"
+          : verticalType === "BPO"
+            ? "origin-crm-bpo-leads-template"
+            : "origin-crm-leads-template";
+      saveBlob(blob, `${stem}.${format}`);
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Failed to download template."));
     }
@@ -282,9 +324,7 @@ export function LeadImportDialog({
                 {parsed.mappableFields.map((field) => (
                   <div key={field}>
                     <Label className="mb-1 block text-xs">
-                      {FIELD_LABELS[field] ||
-                        parsed.customFieldLabels?.[field] ||
-                        field}
+                      {fieldLabel(field)}
                     </Label>
                     <Select
                       value={mapping[field] || "__skip__"}

@@ -249,9 +249,15 @@ export class CrmPhase1BService {
     if (data.label !== undefined) patch.label = data.label.trim().slice(0, 100);
     if (data.color !== undefined) patch.color = data.color;
     if (data.isActive !== undefined) {
-      if (!data.isActive && (existing.isDefault || existing.isConverted)) {
+      if (
+        !data.isActive &&
+        (existing.isDefault ||
+          existing.isConverted ||
+          existing.slug === "NEW" ||
+          existing.slug === "CONVERTED")
+      ) {
         throw new AppError(
-          "Default and Converted stages cannot be disabled.",
+          "NEW and CONVERTED stages cannot be disabled.",
           400,
           "STAGE_PROTECTED",
         );
@@ -311,9 +317,14 @@ export class CrmPhase1BService {
     if (!stage) {
       throw new AppError("Lead stage not found.", 404, "STAGE_NOT_FOUND");
     }
-    if (stage.isDefault || stage.isConverted) {
+    if (
+      stage.isDefault ||
+      stage.isConverted ||
+      stage.slug === "NEW" ||
+      stage.slug === "CONVERTED"
+    ) {
       throw new AppError(
-        "Default and Converted stages cannot be deleted.",
+        "NEW and CONVERTED stages cannot be deleted.",
         400,
         "STAGE_PROTECTED",
       );
@@ -863,7 +874,20 @@ export class CrmPhase1BService {
           .limit(1);
         if (!row) throw new AppError("Lead not found.", 404, "LEAD_NOT_FOUND");
         foundName = row.fullName;
-        for (const v of [row.fullName, row.email, row.emailNorm, row.phone, row.phoneDigits]) {
+        for (const v of [
+          row.fullName,
+          row.email,
+          row.emailNorm,
+          row.phone,
+          row.phoneDigits,
+          row.altPhone,
+          row.altPhoneDigits,
+          row.guardianName,
+          row.guardianPhone,
+          row.guardianPhoneDigits,
+          row.guardianEmail,
+          row.guardianEmailNorm,
+        ]) {
           if (v && v !== "Erased Person" && v.trim().length >= 3) {
             piiNeedles.push(v.trim().toLowerCase());
           }
@@ -878,9 +902,40 @@ export class CrmPhase1BService {
             emailNorm: null,
             phone: null,
             phoneDigits: null,
+            altPhone: null,
+            altPhoneDigits: null,
             city: null,
+            state: null,
+            dob: null,
+            guardianName: null,
+            guardianRelation: null,
+            guardianPhone: null,
+            guardianPhoneDigits: null,
+            guardianEmail: null,
+            guardianEmailNorm: null,
+            guardianConsentStatus: "WITHDRAWN",
+            lastQualification: null,
+            boardUniversity: null,
+            passingYear: null,
+            marksPercent: null,
             service: null,
+            courseLevel: null,
+            intakeYear: null,
+            preferredCollege: null,
+            preferredCity: null,
             budget: null,
+            designation: null,
+            industry: null,
+            companySize: null,
+            requirement: null,
+            expectedValue: null,
+            expectedCloseDate: null,
+            clientAccount: null,
+            preferredLanguage: null,
+            callOutcome: null,
+            callbackAt: null,
+            callAttempts: 0,
+            nextFollowUpAt: null,
             notes: null,
             customFieldsJson: null,
             consentStatus: "WITHDRAWN",
@@ -927,6 +982,8 @@ export class CrmPhase1BService {
             phone: null,
             phoneDigits: null,
             city: null,
+            state: null,
+            relation: null,
             jobTitle: null,
             consentStatus: "WITHDRAWN",
             dndCall: true,

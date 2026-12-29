@@ -115,6 +115,50 @@ export const createConsentLogSchema = z.object({
   proofNote: optionalNullableString(2000),
 });
 
+const optionalNullableInt = (min: number, max: number) =>
+  z.preprocess((val) => {
+    if (val === undefined) return undefined;
+    if (val === null || val === "") return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? Math.trunc(n) : val;
+  }, z.number().int().min(min).max(max).nullable().optional());
+
+const optionalNullableIsoTimestamp = z.preprocess(
+  emptyToNull,
+  z.string().min(1).max(40).nullable().optional(),
+);
+
+const leadVerticalFieldsShape = {
+  altPhone: optionalNullableString(40),
+  state: optionalNullableString(120),
+  dob: optionalNullableDate,
+  guardianName: optionalNullableString(150),
+  guardianRelation: optionalNullableString(60),
+  guardianPhone: optionalNullableString(40),
+  guardianEmail: optionalNullableEmail,
+  guardianConsentStatus: z.enum(CONSENT_STATUSES).optional(),
+  lastQualification: optionalNullableString(120),
+  boardUniversity: optionalNullableString(150),
+  passingYear: optionalNullableInt(1950, 2035),
+  marksPercent: optionalNullableString(40),
+  courseLevel: optionalNullableString(80),
+  intakeYear: optionalNullableInt(2020, 2045),
+  preferredCollege: optionalNullableString(200),
+  preferredCity: optionalNullableString(120),
+  designation: optionalNullableString(120),
+  industry: optionalNullableString(120),
+  companySize: optionalNullableString(60),
+  requirement: optionalNullableString(5000),
+  expectedValue: optionalNullableMoney,
+  expectedCloseDate: optionalNullableDate,
+  clientAccount: optionalNullableString(200),
+  preferredLanguage: optionalNullableString(80),
+  callOutcome: optionalNullableString(80),
+  callbackAt: optionalNullableIsoTimestamp,
+  callAttempts: optionalNullableInt(0, 10000),
+  nextFollowUpAt: optionalNullableIsoTimestamp,
+};
+
 export const createLeadSchema = z.object({
   fullName: z.string().trim().min(1, "Full name is required").max(150),
   companyName: optionalNullableString(200),
@@ -133,6 +177,7 @@ export const createLeadSchema = z.object({
   consentSource: optionalNullableString(100),
   notes: optionalNullableString(10000),
   ownerId: optionalNullableUuid,
+  ...leadVerticalFieldsShape,
 });
 
 export const updateLeadSchema = z
@@ -154,6 +199,7 @@ export const updateLeadSchema = z
     consentSource: optionalNullableString(100),
     notes: optionalNullableString(10000),
     ownerId: optionalNullableUuid,
+    ...leadVerticalFieldsShape,
   })
   .refine((v) => Object.keys(v).length > 0, "No fields provided to update");
 
@@ -174,8 +220,12 @@ export const convertLeadSchema = z.object({
 export const createCompanySchema = z.object({
   name: z.string().trim().min(1, "Company name is required").max(200),
   industry: optionalNullableString(120),
+  institutionType: optionalNullableString(80),
   gstNumber: optionalNullableString(32),
   city: optionalNullableString(120),
+  state: optionalNullableString(120),
+  coursesOffered: optionalNullableString(5000),
+  contactPerson: optionalNullableString(150),
   website: optionalNullableUrl,
   phone: optionalNullableString(40),
   email: optionalNullableEmail,
@@ -188,8 +238,12 @@ export const updateCompanySchema = z
   .object({
     name: z.string().trim().min(1).max(200).optional(),
     industry: optionalNullableString(120),
+    institutionType: optionalNullableString(80),
     gstNumber: optionalNullableString(32),
     city: optionalNullableString(120),
+    state: optionalNullableString(120),
+    coursesOffered: optionalNullableString(5000),
+    contactPerson: optionalNullableString(150),
     website: optionalNullableUrl,
     phone: optionalNullableString(40),
     email: optionalNullableEmail,
@@ -206,6 +260,9 @@ export const createContactSchema = z.object({
   email: optionalNullableEmail,
   phone: optionalNullableString(40),
   city: optionalNullableString(120),
+  state: optionalNullableString(120),
+  contactType: z.enum(["GENERAL", "STUDENT", "GUARDIAN"]).default("GENERAL"),
+  relation: optionalNullableString(60),
   jobTitle: optionalNullableString(120),
   isPrimary: z.boolean().default(false),
   isClientVisible: z.boolean().default(false),
@@ -225,6 +282,9 @@ export const updateContactSchema = z
     email: optionalNullableEmail,
     phone: optionalNullableString(40),
     city: optionalNullableString(120),
+    state: optionalNullableString(120),
+    contactType: z.enum(["GENERAL", "STUDENT", "GUARDIAN"]).optional(),
+    relation: optionalNullableString(60),
     jobTitle: optionalNullableString(120),
     isPrimary: z.boolean().optional(),
     isClientVisible: z.boolean().optional(),

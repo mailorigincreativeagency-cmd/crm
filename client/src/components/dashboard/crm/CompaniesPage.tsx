@@ -55,6 +55,16 @@ import {
   PaginationBar,
   formatShortDate,
 } from "./crmUi";
+import { useCrmConfig } from "@/hooks/useCrmConfig";
+
+const INSTITUTION_TYPES = [
+  "University",
+  "College",
+  "School",
+  "Coaching Institute",
+  "Training Center",
+  "Other",
+];
 
 export function CompanyFormDialog({
   open,
@@ -69,11 +79,17 @@ export function CompanyFormDialog({
   owners: CrmUserRef[];
   onSaved: () => void | Promise<void>;
 }) {
+  const { verticalType } = useCrmConfig();
+  const isEdu = verticalType === "EDUCATION";
   const [form, setForm] = useState({
     name: "",
     industry: "",
+    institutionType: "",
     gstNumber: "",
     city: "",
+    state: "",
+    coursesOffered: "",
+    contactPerson: "",
     website: "",
     phone: "",
     email: "",
@@ -89,8 +105,12 @@ export function CompanyFormDialog({
       setForm({
         name: company.name,
         industry: company.industry || "",
+        institutionType: company.institutionType || "",
         gstNumber: company.gstNumber || "",
         city: company.city || "",
+        state: company.state || "",
+        coursesOffered: company.coursesOffered || "",
+        contactPerson: company.contactPerson || "",
         website: company.website || "",
         phone: company.phone || "",
         email: company.email || "",
@@ -102,8 +122,12 @@ export function CompanyFormDialog({
       setForm({
         name: "",
         industry: "",
+        institutionType: "",
         gstNumber: "",
         city: "",
+        state: "",
+        coursesOffered: "",
+        contactPerson: "",
         website: "",
         phone: "",
         email: "",
@@ -117,7 +141,7 @@ export function CompanyFormDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim()) {
-      toast.error("Company name is required.");
+      toast.error(isEdu ? "Institution name is required." : "Company name is required.");
       return;
     }
     setSaving(true);
@@ -125,8 +149,12 @@ export function CompanyFormDialog({
       const payload = {
         name: form.name.trim(),
         industry: form.industry.trim() || null,
+        institutionType: form.institutionType.trim() || null,
         gstNumber: form.gstNumber.trim() || null,
         city: form.city.trim() || null,
+        state: form.state.trim() || null,
+        coursesOffered: form.coursesOffered.trim() || null,
+        contactPerson: form.contactPerson.trim() || null,
         website: form.website.trim() || null,
         phone: form.phone.trim() || null,
         email: form.email.trim() || null,
@@ -136,10 +164,10 @@ export function CompanyFormDialog({
       };
       if (company) {
         await crmService.updateCompany(company.id, payload);
-        toast.success("Company updated.");
+        toast.success(isEdu ? "Institution updated." : "Company updated.");
       } else {
         await crmService.createCompany(payload);
-        toast.success("Company created.");
+        toast.success(isEdu ? "Institution created." : "Company created.");
       }
       onOpenChange(false);
       await onSaved();
@@ -154,7 +182,15 @@ export function CompanyFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className={responsiveDialogClass("sm:max-w-xl")}>
         <DialogHeader className="shrink-0 border-b border-border bg-background px-4 py-4 pr-12 text-left sm:px-6">
-          <DialogTitle>{company ? "Edit Company" : "New Company"}</DialogTitle>
+          <DialogTitle>
+            {company
+              ? isEdu
+                ? "Edit Institution"
+                : "Edit Company"
+              : isEdu
+                ? "New Institution"
+                : "New Company"}
+          </DialogTitle>
         </DialogHeader>
         <form
           onSubmit={handleSubmit}
@@ -163,33 +199,72 @@ export function CompanyFormDialog({
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <Label className="mb-1.5 block text-xs">Company Name *</Label>
+                <Label className="mb-1.5 block text-xs">
+                  {isEdu ? "Institution Name *" : "Company Name *"}
+                </Label>
                 <Input
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g. Northstar Digital"
+                  placeholder={isEdu ? "e.g. Sample Engineering College" : "e.g. Northstar Digital"}
                   required
                 />
               </div>
-              <div>
-                <Label className="mb-1.5 block text-xs">Industry</Label>
-                <Input
-                  value={form.industry}
-                  onChange={(e) => setForm({ ...form, industry: e.target.value })}
-                  placeholder="e.g. E-commerce"
-                />
-              </div>
-              <div>
-                <Label className="mb-1.5 block text-xs">GST Number</Label>
-                <Input
-                  value={form.gstNumber}
-                  onChange={(e) =>
-                    setForm({ ...form, gstNumber: e.target.value.toUpperCase() })
-                  }
-                  placeholder="e.g. 27AAPFU0939F1ZV"
-                  maxLength={32}
-                />
-              </div>
+              {isEdu ? (
+                <div>
+                  <Label className="mb-1.5 block text-xs">Institution Type</Label>
+                  <Select
+                    value={form.institutionType || "__empty__"}
+                    onValueChange={(v) =>
+                      setForm({ ...form, institutionType: v === "__empty__" ? "" : v })
+                    }
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Select type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__empty__">— None —</SelectItem>
+                      {INSTITUTION_TYPES.map((t) => (
+                        <SelectItem key={t} value={t}>
+                          {t}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : (
+                <div>
+                  <Label className="mb-1.5 block text-xs">Industry</Label>
+                  <Input
+                    value={form.industry}
+                    onChange={(e) => setForm({ ...form, industry: e.target.value })}
+                    placeholder="e.g. E-commerce"
+                  />
+                </div>
+              )}
+              {isEdu ? (
+                <div>
+                  <Label className="mb-1.5 block text-xs">Contact Person</Label>
+                  <Input
+                    value={form.contactPerson}
+                    onChange={(e) =>
+                      setForm({ ...form, contactPerson: e.target.value })
+                    }
+                    placeholder="e.g. Admissions Head"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <Label className="mb-1.5 block text-xs">GST Number</Label>
+                  <Input
+                    value={form.gstNumber}
+                    onChange={(e) =>
+                      setForm({ ...form, gstNumber: e.target.value.toUpperCase() })
+                    }
+                    placeholder="e.g. 27AAPFU0939F1ZV"
+                    maxLength={32}
+                  />
+                </div>
+              )}
               <div>
                 <Label className="mb-1.5 block text-xs">City</Label>
                 <Input
@@ -200,12 +275,21 @@ export function CompanyFormDialog({
                 />
               </div>
               <div>
+                <Label className="mb-1.5 block text-xs">State</Label>
+                <Input
+                  value={form.state}
+                  onChange={(e) => setForm({ ...form, state: e.target.value })}
+                  placeholder="e.g. Maharashtra"
+                  maxLength={120}
+                />
+              </div>
+              <div>
                 <Label className="mb-1.5 block text-xs">Email</Label>
                 <Input
                   type="email"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  placeholder="hello@company.com"
+                  placeholder={isEdu ? "admissions@college.edu" : "hello@company.com"}
                 />
               </div>
               <div>
@@ -222,7 +306,7 @@ export function CompanyFormDialog({
                   type="url"
                   value={form.website}
                   onChange={(e) => setForm({ ...form, website: e.target.value })}
-                  placeholder="https://company.com"
+                  placeholder="https://..."
                 />
               </div>
               <div>
@@ -265,6 +349,19 @@ export function CompanyFormDialog({
                 </Select>
               </div>
             </div>
+            {isEdu && (
+              <div>
+                <Label className="mb-1.5 block text-xs">Courses Offered</Label>
+                <Textarea
+                  value={form.coursesOffered}
+                  onChange={(e) =>
+                    setForm({ ...form, coursesOffered: e.target.value })
+                  }
+                  rows={2}
+                  placeholder="e.g. B.Tech, MBA, BCA, MCA"
+                />
+              </div>
+            )}
             <div>
               <Label className="mb-1.5 block text-xs">Address</Label>
               <Textarea
@@ -290,7 +387,11 @@ export function CompanyFormDialog({
               className="min-h-[44px] w-full cursor-pointer sm:min-h-[36px] sm:w-auto"
             >
               {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {company ? "Save Changes" : "Create Company"}
+              {company
+                ? "Save Changes"
+                : isEdu
+                  ? "Create Institution"
+                  : "Create Company"}
             </Button>
           </DialogFooter>
         </form>
@@ -318,6 +419,8 @@ export default function CompaniesPage() {
   const [editing, setEditing] = useState<Company | null>(null);
   const [deleting, setDeleting] = useState<Company | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const { verticalType } = useCrmConfig();
+  const isEdu = verticalType === "EDUCATION";
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -386,9 +489,13 @@ export default function CompaniesPage() {
   return (
     <div className="mx-auto w-full min-w-0 space-y-4 pb-8">
       <PageHeader
-        title="Companies"
+        title={isEdu ? "Institutions" : "Companies"}
         badge={total}
-        description="Manage client accounts and prospects."
+        description={
+          isEdu
+            ? "Manage partner colleges, universities, schools, and courses offered."
+            : "Manage client accounts and prospects."
+        }
         actions={
           <Button
             type="button"
@@ -399,7 +506,7 @@ export default function CompaniesPage() {
             className="min-h-[44px] w-full cursor-pointer gap-1.5 sm:min-h-[38px] sm:w-auto"
           >
             <Plus className="h-4 w-4" />
-            New Company
+            {isEdu ? "New Institution" : "New Company"}
           </Button>
         }
       />
@@ -561,9 +668,9 @@ export default function CompaniesPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Company</TableHead>
+                      <TableHead>{isEdu ? "Institution" : "Company"}</TableHead>
                       <TableHead>Contact Info</TableHead>
-                      <TableHead>Contacts</TableHead>
+                      <TableHead>{isEdu ? "Students/Guardians" : "Contacts"}</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead>Owner</TableHead>
                       <TableHead>Created</TableHead>
@@ -580,16 +687,19 @@ export default function CompaniesPage() {
                           >
                             {company.name}
                           </Link>
-                          {company.industry && (
-                            <div className="text-xs text-muted-foreground">
-                              {company.industry}
-                            </div>
-                          )}
-                          {(company.city || company.gstNumber) && (
-                            <div className="text-xs text-muted-foreground">
-                              {[company.city, company.gstNumber && `GST: ${company.gstNumber}`]
-                                .filter(Boolean)
-                                .join(" · ")}
+                          <div className="text-xs text-muted-foreground">
+                            {[
+                              isEdu ? company.institutionType : company.industry,
+                              company.city,
+                              company.state,
+                              !isEdu && company.gstNumber && `GST: ${company.gstNumber}`,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || ""}
+                          </div>
+                          {isEdu && company.coursesOffered && (
+                            <div className="truncate text-xs text-muted-foreground">
+                              Courses: {company.coursesOffered}
                             </div>
                           )}
                         </TableCell>

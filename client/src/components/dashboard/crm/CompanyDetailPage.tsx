@@ -37,6 +37,7 @@ import { CompanyFormDialog } from "./CompaniesPage";
 import { ContactFormDialog } from "./ContactsPage";
 import { CrmActivitiesTimeline } from "./CrmActivitiesTimeline";
 import { CrmFollowUpsPanel } from "./CrmFollowUpsPanel";
+import { useCrmConfig } from "@/hooks/useCrmConfig";
 
 export default function CompanyDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -51,6 +52,8 @@ export default function CompanyDetailPage() {
   const [addContactOpen, setAddContactOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const { verticalType } = useCrmConfig();
+  const isEdu = verticalType === "EDUCATION";
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -117,13 +120,15 @@ export default function CompanyDetailPage() {
         className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-4 w-4" />
-        Back to Companies
+        Back to {isEdu ? "Institutions" : "Companies"}
       </Link>
 
       <PageHeader
         title={company.name}
         badge={<CompanyStatusBadge status={company.status} />}
-        description={company.industry || "Account"}
+        description={
+          isEdu ? company.institutionType || "Institution" : company.industry || "Account"
+        }
         actions={
           <>
             <Button
@@ -183,13 +188,32 @@ export default function CompanyDetailPage() {
                   )}
                 </dd>
               </div>
+              {isEdu ? (
+                <>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Institution Type</dt>
+                    <dd className="mt-0.5">{company.institutionType || "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Contact Person</dt>
+                    <dd className="mt-0.5">{company.contactPerson || "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Courses Offered</dt>
+                    <dd className="mt-0.5 whitespace-pre-wrap">{company.coursesOffered || "—"}</dd>
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <dt className="text-xs text-muted-foreground">GST Number</dt>
+                  <dd className="mt-0.5 tabular-nums">{company.gstNumber || "—"}</dd>
+                </div>
+              )}
               <div>
-                <dt className="text-xs text-muted-foreground">GST Number</dt>
-                <dd className="mt-0.5 tabular-nums">{company.gstNumber || "—"}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">City</dt>
-                <dd className="mt-0.5">{company.city || "—"}</dd>
+                <dt className="text-xs text-muted-foreground">City / State</dt>
+                <dd className="mt-0.5">
+                  {[company.city, company.state].filter(Boolean).join(", ") || "—"}
+                </dd>
               </div>
               <div>
                 <dt className="text-xs text-muted-foreground">Address</dt>

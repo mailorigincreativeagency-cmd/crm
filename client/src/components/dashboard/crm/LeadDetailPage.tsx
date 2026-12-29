@@ -60,6 +60,16 @@ import { LeadFormDialog } from "./LeadsPage";
 import { CrmActivitiesTimeline } from "./CrmActivitiesTimeline";
 import { CrmFollowUpsPanel } from "./CrmFollowUpsPanel";
 import { CrmConsentPanel } from "./CrmConsentPanel";
+import { useCrmConfig } from "@/hooks/useCrmConfig";
+
+function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 text-foreground">{value || "—"}</dd>
+    </div>
+  );
+}
 
 export default function LeadDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -82,6 +92,10 @@ export default function LeadDetailPage() {
 
   const user = useAuthStore((s) => s.user);
   const isAdmin = user?.role === "Admin";
+  const { verticalType, terminology } = useCrmConfig();
+  const isEdu = verticalType === "EDUCATION";
+  const isBpo = verticalType === "BPO";
+  const isSales = verticalType === "SALES";
 
   // Convert Lead dialog state
   const [convertOpen, setConvertOpen] = useState(false);
@@ -136,20 +150,24 @@ export default function LeadDetailPage() {
   const openConvert = () => {
     if (!lead) return;
     setConvertForm({
-      createCompany: true,
+      createCompany: !isEdu,
       existingCompanyId: "",
-      companyName: lead.companyName || `${lead.fullName}`,
+      companyName: isEdu ? "" : lead.companyName || `${lead.fullName}`,
       createContact: true,
       createDeal: stages.length > 0,
       dealTitle: lead.service
         ? `${lead.companyName || lead.fullName} — ${lead.service}`
-        : `${lead.companyName || lead.fullName} Deal`,
+        : `${lead.companyName || lead.fullName} ${terminology.deal}`,
       dealService: lead.service || "",
       dealValue:
-        lead.budget !== null && lead.budget !== undefined ? String(lead.budget) : "",
+        lead.expectedValue !== null && lead.expectedValue !== undefined
+          ? String(lead.expectedValue)
+          : lead.budget !== null && lead.budget !== undefined
+            ? String(lead.budget)
+            : "",
       dealCurrency: "INR",
       stageId: stages[0]?.id || "",
-      expectedCloseDate: "",
+      expectedCloseDate: lead.expectedCloseDate || "",
     });
     setConvertOpen(true);
   };
@@ -255,7 +273,15 @@ export default function LeadDetailPage() {
       <PageHeader
         title={lead.fullName}
         badge={<LeadStatusBadge status={lead.status} />}
-        description={lead.companyName || "Individual prospect"}
+        description={
+          isEdu
+            ? [lead.service, lead.intakeYear].filter(Boolean).join(" · ") ||
+              "Student enquiry"
+            : isBpo
+              ? [lead.clientAccount, lead.service].filter(Boolean).join(" · ") ||
+                "Prospect"
+              : lead.companyName || "Individual prospect"
+        }
         actions={
           <>
             {!isConverted && (
@@ -330,56 +356,186 @@ export default function LeadDetailPage() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="space-y-4">
-          <SurfaceCard className="space-y-4 p-4 sm:p-6">
-            <h2 className="text-base font-semibold text-foreground">Details</h2>
+          {isEdu && (
+            <>
+              <SurfaceCard className="space-y-3 p-4 sm:p-5">
+                <h2 className="text-sm font-semibold text-foreground">Student</h2>
+                <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                  <DetailRow label="Phone" value={lead.phone} />
+                  <DetailRow label="Alternate Phone" value={lead.altPhone} />
+                  <DetailRow label="Email" value={lead.email} />
+                  <DetailRow label="Date of Birth" value={lead.dob} />
+                  <DetailRow label="City" value={lead.city} />
+                  <DetailRow label="State" value={lead.state} />
+                </dl>
+              </SurfaceCard>
+              <SurfaceCard className="space-y-3 p-4 sm:p-5">
+                <h2 className="text-sm font-semibold text-foreground">Guardian</h2>
+                <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                  <DetailRow label="Name" value={lead.guardianName} />
+                  <DetailRow label="Relation" value={lead.guardianRelation} />
+                  <DetailRow label="Phone" value={lead.guardianPhone} />
+                  <DetailRow label="Email" value={lead.guardianEmail} />
+                  <DetailRow
+                    label="Consent"
+                    value={lead.guardianConsentStatus || "UNKNOWN"}
+                  />
+                </dl>
+              </SurfaceCard>
+              <SurfaceCard className="space-y-3 p-4 sm:p-5">
+                <h2 className="text-sm font-semibold text-foreground">Academics</h2>
+                <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                  <DetailRow label="Last Qualification" value={lead.lastQualification} />
+                  <DetailRow label="Board / University" value={lead.boardUniversity} />
+                  <DetailRow
+                    label="Passing Year"
+                    value={lead.passingYear ? String(lead.passingYear) : null}
+                  />
+                  <DetailRow label="Marks / %" value={lead.marksPercent} />
+                </dl>
+              </SurfaceCard>
+              <SurfaceCard className="space-y-3 p-4 sm:p-5">
+                <h2 className="text-sm font-semibold text-foreground">Interest</h2>
+                <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                  <DetailRow
+                    label="Course"
+                    value={
+                      lead.service ? (
+                        <Badge variant="secondary">{lead.service}</Badge>
+                      ) : null
+                    }
+                  />
+                  <DetailRow label="Level" value={lead.courseLevel} />
+                  <DetailRow
+                    label="Intake Year"
+                    value={lead.intakeYear ? String(lead.intakeYear) : null}
+                  />
+                  <DetailRow label="Preferred College" value={lead.preferredCollege} />
+                  <DetailRow label="Preferred City" value={lead.preferredCity} />
+                  <DetailRow
+                    label="Budget (internal)"
+                    value={
+                      lead.budget !== null &&
+                      lead.budget !== undefined &&
+                      lead.budget !== ""
+                        ? formatMoney(lead.budget, "INR")
+                        : null
+                    }
+                  />
+                </dl>
+              </SurfaceCard>
+            </>
+          )}
+
+          {isSales && (
+            <SurfaceCard className="space-y-4 p-4 sm:p-6">
+              <h2 className="text-base font-semibold text-foreground">Lead &amp; Company</h2>
+              <dl className="space-y-3 text-sm">
+                <div>
+                  <dt className="text-xs text-muted-foreground">Company</dt>
+                  <dd className="mt-0.5 flex items-center gap-1.5">
+                    <Building2 className="h-4 w-4 text-muted-foreground" />
+                    <span>{lead.companyName || "—"}</span>
+                  </dd>
+                </div>
+                <DetailRow label="Designation" value={lead.designation} />
+                <DetailRow label="Industry" value={lead.industry} />
+                <DetailRow label="Company Size" value={lead.companySize} />
+                <div>
+                  <dt className="text-xs text-muted-foreground">Email</dt>
+                  <dd className="mt-0.5 flex items-center gap-1.5 break-all">
+                    <Mail className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span>{lead.email || "—"}</span>
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Phone</dt>
+                  <dd className="mt-0.5 flex items-center gap-1.5">
+                    <Phone className="h-4 w-4 text-muted-foreground" />
+                    <span>{lead.phone || "—"}</span>
+                  </dd>
+                </div>
+                {lead.altPhone && (
+                  <DetailRow label="Alternate Phone" value={lead.altPhone} />
+                )}
+                <DetailRow
+                  label="Location"
+                  value={[lead.city, lead.state].filter(Boolean).join(", ")}
+                />
+                <DetailRow
+                  label={terminology.service}
+                  value={
+                    lead.service ? <Badge variant="secondary">{lead.service}</Badge> : null
+                  }
+                />
+                <DetailRow
+                  label="Requirement"
+                  value={
+                    lead.requirement ? (
+                      <span className="whitespace-pre-wrap">{lead.requirement}</span>
+                    ) : null
+                  }
+                />
+                <DetailRow
+                  label="Expected Value"
+                  value={
+                    lead.expectedValue !== null &&
+                    lead.expectedValue !== undefined &&
+                    lead.expectedValue !== ""
+                      ? formatMoney(lead.expectedValue, "INR")
+                      : null
+                  }
+                />
+                <DetailRow label="Expected Close Date" value={lead.expectedCloseDate} />
+                <DetailRow
+                  label="Budget (internal)"
+                  value={
+                    lead.budget !== null &&
+                    lead.budget !== undefined &&
+                    lead.budget !== ""
+                      ? formatMoney(lead.budget, "INR")
+                      : null
+                  }
+                />
+              </dl>
+            </SurfaceCard>
+          )}
+
+          {isBpo && (
+            <SurfaceCard className="space-y-4 p-4 sm:p-6">
+              <h2 className="text-base font-semibold text-foreground">
+                Prospect &amp; Call Status
+              </h2>
+              <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                <DetailRow label="Phone" value={lead.phone} />
+                <DetailRow label="Alternate Phone" value={lead.altPhone} />
+                <DetailRow label="Email" value={lead.email} />
+                <DetailRow
+                  label="Location"
+                  value={[lead.city, lead.state].filter(Boolean).join(", ")}
+                />
+                <DetailRow label="Client Account" value={lead.clientAccount} />
+                <DetailRow label="Campaign" value={lead.service} />
+                <DetailRow label="Preferred Language" value={lead.preferredLanguage} />
+                <DetailRow
+                  label="Call Outcome"
+                  value={lead.callOutcome?.replace(/_/g, " ")}
+                />
+                <DetailRow
+                  label="Attempts"
+                  value={String(lead.callAttempts ?? 0)}
+                />
+                <DetailRow
+                  label="Callback Time"
+                  value={lead.callbackAt ? formatDateTime(lead.callbackAt) : null}
+                />
+              </dl>
+            </SurfaceCard>
+          )}
+
+          <SurfaceCard className="space-y-3 p-4 sm:p-5">
+            <h2 className="text-sm font-semibold text-foreground">Follow-up</h2>
             <dl className="space-y-3 text-sm">
-              <div>
-                <dt className="text-xs text-muted-foreground">Company</dt>
-                <dd className="mt-0.5 flex items-center gap-1.5">
-                  <Building2 className="h-4 w-4 text-muted-foreground" />
-                  <span>{lead.companyName || "—"}</span>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Email</dt>
-                <dd className="mt-0.5 flex items-center gap-1.5 break-all">
-                  <Mail className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <span>{lead.email || "—"}</span>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Phone</dt>
-                <dd className="mt-0.5 flex items-center gap-1.5">
-                  <Phone className="h-4 w-4 text-muted-foreground" />
-                  <span>{lead.phone || "—"}</span>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">City</dt>
-                <dd className="mt-0.5">{lead.city || "—"}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Service</dt>
-                <dd className="mt-1">
-                  {lead.service ? (
-                    <Badge variant="secondary">{lead.service}</Badge>
-                  ) : (
-                    <span>—</span>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">
-                  Estimated Budget (internal only)
-                </dt>
-                <dd className="mt-0.5 font-medium tabular-nums">
-                  {lead.budget !== null &&
-                  lead.budget !== undefined &&
-                  lead.budget !== ""
-                    ? formatMoney(lead.budget, "INR")
-                    : "—"}
-                </dd>
-              </div>
               <div>
                 <dt className="text-xs text-muted-foreground">Source</dt>
                 <dd className="mt-1">
@@ -387,7 +543,9 @@ export default function LeadDetailPage() {
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-muted-foreground">Owner</dt>
+                <dt className="text-xs text-muted-foreground">
+                  {isEdu ? "Counsellor" : isBpo ? "Agent" : "Owner"}
+                </dt>
                 <dd className="mt-1">
                   {lead.owner ? (
                     <div className="flex items-center gap-2">
@@ -403,6 +561,10 @@ export default function LeadDetailPage() {
                   )}
                 </dd>
               </div>
+              <DetailRow
+                label="Next Follow-up"
+                value={lead.nextFollowUpAt ? formatDateTime(lead.nextFollowUpAt) : null}
+              />
               <div>
                 <dt className="text-xs text-muted-foreground">Summary Notes</dt>
                 <dd className="mt-0.5 whitespace-pre-wrap break-words text-foreground/85">
@@ -462,6 +624,11 @@ export default function LeadDetailPage() {
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+              {isEdu ? (
+                <p className="rounded-lg border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
+                  In Education mode, converting a student enquiry does not require or create a company. You can optionally link an existing institution below.
+                </p>
+              ) : null}
               <div className="space-y-3 rounded-lg border border-border p-3">
                 <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
                   <Checkbox
@@ -473,13 +640,15 @@ export default function LeadDetailPage() {
                       })
                     }
                   />
-                  Create or link Company
+                  {isEdu
+                    ? "Link to an existing Institution (optional)"
+                    : "Create or link Company"}
                 </label>
                 {convertForm.createCompany && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <Label className="mb-1 block text-xs">
-                        Existing Company (optional)
+                        Existing {terminology.company} (optional)
                       </Label>
                       <Select
                         value={convertForm.existingCompanyId || "__new__"}
@@ -494,7 +663,9 @@ export default function LeadDetailPage() {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="__new__">Create new company</SelectItem>
+                          <SelectItem value="__new__">
+                            {isEdu ? "No institution" : "Create new company"}
+                          </SelectItem>
                           {companies.map((c) => (
                             <SelectItem key={c.id} value={c.id}>
                               {c.name}
@@ -503,7 +674,7 @@ export default function LeadDetailPage() {
                         </SelectContent>
                       </Select>
                     </div>
-                    {!convertForm.existingCompanyId && (
+                    {!isEdu && !convertForm.existingCompanyId && (
                       <div>
                         <Label className="mb-1 block text-xs">
                           New Company Name

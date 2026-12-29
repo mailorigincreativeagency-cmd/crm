@@ -26,6 +26,7 @@ export interface ImportParseResult {
   uploadId: string;
   fileName: string;
   fileType: "CSV" | "XLSX";
+  verticalType?: VerticalType;
   totalRows: number;
   headers: string[];
   suggestedMapping: Record<string, string>;
@@ -204,6 +205,8 @@ export interface CrmContactRef {
   phone?: string | null;
 }
 
+export type ContactType = "GENERAL" | "STUDENT" | "GUARDIAN";
+
 export interface Lead {
   id: string;
   workspaceId: string;
@@ -213,9 +216,38 @@ export interface Lead {
   emailNorm?: string | null;
   phone: string | null;
   phoneDigits?: string | null;
+  altPhone?: string | null;
+  altPhoneDigits?: string | null;
   city: string | null;
+  state?: string | null;
+  dob?: string | null;
+  guardianName?: string | null;
+  guardianRelation?: string | null;
+  guardianPhone?: string | null;
+  guardianEmail?: string | null;
+  guardianConsentStatus?: ConsentStatus;
+  lastQualification?: string | null;
+  boardUniversity?: string | null;
+  passingYear?: number | null;
+  marksPercent?: string | null;
   service: string | null;
+  courseLevel?: string | null;
+  intakeYear?: number | null;
+  preferredCollege?: string | null;
+  preferredCity?: string | null;
   budget: string | number | null;
+  designation?: string | null;
+  industry?: string | null;
+  companySize?: string | null;
+  requirement?: string | null;
+  expectedValue?: string | number | null;
+  expectedCloseDate?: string | null;
+  clientAccount?: string | null;
+  preferredLanguage?: string | null;
+  callOutcome?: string | null;
+  callbackAt?: string | null;
+  callAttempts?: number | null;
+  nextFollowUpAt?: string | null;
   source: LeadSource;
   status: string;
   customFieldsJson?: Record<string, string | number | null> | null;
@@ -271,6 +303,9 @@ export interface Contact {
   phone: string | null;
   phoneDigits?: string | null;
   city: string | null;
+  state?: string | null;
+  contactType?: ContactType;
+  relation?: string | null;
   jobTitle: string | null;
   isPrimary: boolean;
   isClientVisible: boolean;
@@ -292,8 +327,12 @@ export interface Company {
   workspaceId: string;
   name: string;
   industry: string | null;
+  institutionType?: string | null;
   gstNumber: string | null;
   city: string | null;
+  state?: string | null;
+  coursesOffered?: string | null;
+  contactPerson?: string | null;
   website: string | null;
   phone: string | null;
   email: string | null;
@@ -442,6 +481,13 @@ export const crmService = {
     status?: string;
     source?: string;
     ownerId?: string;
+    city?: string;
+    state?: string;
+    service?: string;
+    courseLevel?: string;
+    intakeYear?: string;
+    callOutcome?: string;
+    preferredLanguage?: string;
     page?: number;
     pageSize?: number;
     [key: `cf_${string}`]: string | undefined;
@@ -666,6 +712,7 @@ export const crmService = {
   async listContacts(params: {
     search?: string;
     companyId?: string;
+    contactType?: string;
     ownerId?: string;
     page?: number;
     pageSize?: number;

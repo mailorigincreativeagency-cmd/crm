@@ -10,11 +10,17 @@ import {
   crmImportSessions,
   leads,
   users,
+  workspaces,
 } from "../../db/schema";
 import { AppError } from "../../utils/AppError";
 import { ActivityService } from "../activity/activity.service";
 import { LEAD_SOURCES } from "./crm.validation";
-import { normalizeEmail, normalizePhoneDigits } from "./crm.verticals";
+import {
+  isValidVerticalType,
+  normalizeEmail,
+  normalizePhoneDigits,
+  type VerticalType,
+} from "./crm.verticals";
 import {
   crmPhase1BService,
   validateCustomFieldValues,
@@ -39,13 +45,123 @@ export const MAPPABLE_LEAD_FIELDS = [
   "companyName",
   "email",
   "phone",
+  "altPhone",
   "city",
+  "state",
+  "dob",
+  "guardianName",
+  "guardianRelation",
+  "guardianPhone",
+  "guardianEmail",
+  "lastQualification",
+  "boardUniversity",
+  "passingYear",
+  "marksPercent",
   "service",
+  "courseLevel",
+  "intakeYear",
+  "preferredCollege",
+  "preferredCity",
   "budget",
+  "designation",
+  "industry",
+  "companySize",
+  "requirement",
+  "expectedValue",
+  "expectedCloseDate",
+  "clientAccount",
+  "preferredLanguage",
+  "callOutcome",
+  "callbackAt",
+  "callAttempts",
+  "nextFollowUpAt",
   "source",
   "status",
   "notes",
 ] as const;
+
+export const MAPPABLE_FIELDS_BY_VERTICAL: Record<
+  VerticalType,
+  readonly string[]
+> = {
+  EDUCATION: [
+    "fullName",
+    "phone",
+    "altPhone",
+    "email",
+    "city",
+    "state",
+    "dob",
+    "guardianName",
+    "guardianRelation",
+    "guardianPhone",
+    "guardianEmail",
+    "lastQualification",
+    "boardUniversity",
+    "passingYear",
+    "marksPercent",
+    "service",
+    "courseLevel",
+    "intakeYear",
+    "preferredCollege",
+    "preferredCity",
+    "budget",
+    "source",
+    "status",
+    "nextFollowUpAt",
+    "notes",
+  ],
+  SALES: [
+    "fullName",
+    "companyName",
+    "designation",
+    "industry",
+    "companySize",
+    "email",
+    "phone",
+    "altPhone",
+    "city",
+    "state",
+    "service",
+    "requirement",
+    "expectedValue",
+    "expectedCloseDate",
+    "budget",
+    "source",
+    "status",
+    "nextFollowUpAt",
+    "notes",
+  ],
+  BPO: [
+    "fullName",
+    "phone",
+    "altPhone",
+    "email",
+    "city",
+    "state",
+    "clientAccount",
+    "service",
+    "preferredLanguage",
+    "callOutcome",
+    "callbackAt",
+    "callAttempts",
+    "source",
+    "status",
+    "nextFollowUpAt",
+    "notes",
+  ],
+};
+
+async function getWorkspaceVertical(
+  workspaceId: string,
+): Promise<VerticalType> {
+  const [ws] = await db
+    .select({ verticalType: workspaces.verticalType })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .limit(1);
+  return ws && isValidVerticalType(ws.verticalType) ? ws.verticalType : "SALES";
+}
 
 export type ColumnMapping = Record<string, string | undefined>;
 
@@ -100,11 +216,38 @@ function detectFileType(fileName: string): ImportFileType {
 const HEADER_ALIASES: Record<string, string[]> = {
   fullName: ["fullname", "full name", "name", "student name", "lead name", "contact name", "prospect"],
   companyName: ["companyname", "company name", "company", "organization", "organisation", "institution", "school", "college"],
-  email: ["email", "email address", "e-mail", "mail"],
-  phone: ["phone", "phone number", "mobile", "mobile number", "tel", "whatsapp", "contact number", "number"],
+  email: ["email", "email address", "e-mail", "mail", "student email"],
+  phone: ["phone", "phone number", "mobile", "mobile number", "tel", "whatsapp", "contact number", "number", "student phone"],
+  altPhone: ["altphone", "alt phone", "alternate phone", "secondary phone", "other phone", "alternate mobile"],
   city: ["city", "location", "town"],
-  service: ["service", "course", "program", "campaign", "process", "product", "interest"],
+  state: ["state", "province", "region"],
+  dob: ["dob", "date of birth", "birth date", "birthdate"],
+  guardianName: ["guardianname", "guardian name", "parent name", "parent", "guardian", "father name", "mother name"],
+  guardianRelation: ["guardianrelation", "guardian relation", "relation", "relationship"],
+  guardianPhone: ["guardianphone", "guardian phone", "parent phone", "guardian mobile", "parent mobile"],
+  guardianEmail: ["guardianemail", "guardian email", "parent email"],
+  lastQualification: ["lastqualification", "last qualification", "qualification", "education", "degree"],
+  boardUniversity: ["boarduniversity", "board university", "board", "university", "board/university", "school board"],
+  passingYear: ["passingyear", "passing year", "year of passing", "graduation year"],
+  marksPercent: ["markspercent", "marks", "percentage", "marks %", "cgpa", "grade"],
+  service: ["service", "course", "program", "campaign", "process", "product", "interest", "interested course"],
+  courseLevel: ["courselevel", "course level", "level", "degree level", "ug/pg"],
+  intakeYear: ["intakeyear", "intake year", "admission year", "batch year"],
+  preferredCollege: ["preferredcollege", "preferred college", "college", "target college", "preferred institution"],
+  preferredCity: ["preferredcity", "preferred city", "study city", "target city"],
   budget: ["budget", "value", "amount", "fee budget", "ticket value", "estimated budget"],
+  designation: ["designation", "title", "job title", "role", "position"],
+  industry: ["industry", "sector", "vertical"],
+  companySize: ["companysize", "company size", "team size", "employees", "headcount"],
+  requirement: ["requirement", "requirements", "need", "scope", "project requirement"],
+  expectedValue: ["expectedvalue", "expected value", "deal value", "expected deal value"],
+  expectedCloseDate: ["expectedclosedate", "expected close date", "close date", "target close date"],
+  clientAccount: ["clientaccount", "client account", "account", "client"],
+  preferredLanguage: ["preferredlanguage", "preferred language", "language"],
+  callOutcome: ["calloutcome", "call outcome", "outcome", "disposition", "call status"],
+  callbackAt: ["callbackat", "callback time", "callback", "callback date", "call back time"],
+  callAttempts: ["callattempts", "call attempts", "attempts", "tries"],
+  nextFollowUpAt: ["nextfollowupat", "next follow up", "next follow-up", "follow up", "follow-up date", "followup"],
   source: ["source", "lead source", "channel", "origin"],
   status: ["status", "lead status", "stage"],
   notes: ["notes", "note", "comments", "comment", "remarks", "description"],
@@ -230,9 +373,39 @@ interface NormalizedRowData {
   emailNorm: string | null;
   phone: string | null;
   phoneDigits: string | null;
+  altPhone: string | null;
+  altPhoneDigits: string | null;
   city: string | null;
+  state: string | null;
+  dob: string | null;
+  guardianName: string | null;
+  guardianRelation: string | null;
+  guardianPhone: string | null;
+  guardianPhoneDigits: string | null;
+  guardianEmail: string | null;
+  guardianEmailNorm: string | null;
+  lastQualification: string | null;
+  boardUniversity: string | null;
+  passingYear: number | null;
+  marksPercent: string | null;
   service: string | null;
+  courseLevel: string | null;
+  intakeYear: number | null;
+  preferredCollege: string | null;
+  preferredCity: string | null;
   budget: string | null;
+  designation: string | null;
+  industry: string | null;
+  companySize: string | null;
+  requirement: string | null;
+  expectedValue: string | null;
+  expectedCloseDate: string | null;
+  clientAccount: string | null;
+  preferredLanguage: string | null;
+  callOutcome: string | null;
+  callbackAt: Date | null;
+  callAttempts: number | null;
+  nextFollowUpAt: Date | null;
   source: (typeof LEAD_SOURCES)[number] | null;
   status: string | null;
   customFields: Record<string, string | number | null>;
@@ -241,7 +414,39 @@ interface NormalizedRowData {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SOURCE_SET = new Set<string>(LEAD_SOURCES);
+
+function parseMoneyCell(raw: string, label: string, errors: string[]): string | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/[,₹$\s]/g, "");
+  const n = Number(cleaned);
+  if (!Number.isFinite(n) || n < 0 || n > 999999999999.99) {
+    errors.push(`Invalid ${label}`);
+    return null;
+  }
+  return n.toFixed(2);
+}
+
+function parseIntCell(raw: string, label: string, min: number, max: number, errors: string[]): number | null {
+  if (!raw) return null;
+  const n = parseInt(raw, 10);
+  if (!Number.isFinite(n) || n < min || n > max) {
+    errors.push(`Invalid ${label}`);
+    return null;
+  }
+  return n;
+}
+
+function parseDateTimeCell(raw: string, label: string, errors: string[]): Date | null {
+  if (!raw) return null;
+  const dt = new Date(raw);
+  if (Number.isNaN(dt.getTime())) {
+    errors.push(`Invalid ${label}`);
+    return null;
+  }
+  return dt;
+}
 
 function mapAndValidateRow(
   rawRow: string[],
@@ -250,6 +455,7 @@ function mapAndValidateRow(
   mapping: ColumnMapping,
   stages: LeadStageRow[],
   customFields: CustomFieldRow[],
+  verticalType: VerticalType,
 ): NormalizedRowData {
   const get = (fieldKey: string): string => {
     const colName = mapping[fieldKey];
@@ -284,23 +490,78 @@ function mapAndValidateRow(
     } else {
       phone = rawPhone;
       phoneDigits = normalizePhoneDigits(rawPhone);
-      if (phoneDigits && phoneDigits.length < 5) {
+      if (!phoneDigits || phoneDigits.length < 5) {
         errors.push("Phone number has too few digits");
+      }
+    }
+  } else if (verticalType === "EDUCATION") {
+    errors.push("Phone number is required in Education mode");
+  }
+
+  const rawAltPhone = get("altPhone");
+  let altPhone: string | null = null;
+  let altPhoneDigits: string | null = null;
+  if (rawAltPhone) {
+    if (rawAltPhone.length > 40) {
+      errors.push("Alternate phone exceeds 40 characters");
+    } else {
+      altPhone = rawAltPhone;
+      altPhoneDigits = normalizePhoneDigits(rawAltPhone);
+      if (!altPhoneDigits || altPhoneDigits.length < 5) {
+        errors.push("Alternate phone has too few digits");
       }
     }
   }
 
-  const rawBudget = get("budget");
-  let budget: string | null = null;
-  if (rawBudget) {
-    const cleaned = rawBudget.replace(/[,₹$\s]/g, "");
-    const n = Number(cleaned);
-    if (!Number.isFinite(n) || n < 0 || n > 999999999999.99) {
-      errors.push("Invalid budget amount");
+  const rawDob = get("dob");
+  let dob: string | null = null;
+  if (rawDob) {
+    if (!DATE_RE.test(rawDob) || Number.isNaN(new Date(`${rawDob}T00:00:00Z`).getTime())) {
+      errors.push("DOB must be YYYY-MM-DD");
+    } else if (rawDob > new Date().toISOString().slice(0, 10)) {
+      errors.push("DOB cannot be in the future");
     } else {
-      budget = n.toFixed(2);
+      dob = rawDob;
     }
   }
+
+  const rawGuardianPhone = get("guardianPhone");
+  let guardianPhone: string | null = null;
+  let guardianPhoneDigits: string | null = null;
+  if (rawGuardianPhone) {
+    guardianPhone = rawGuardianPhone.slice(0, 40);
+    guardianPhoneDigits = normalizePhoneDigits(guardianPhone);
+  }
+
+  const rawGuardianEmail = get("guardianEmail");
+  let guardianEmail: string | null = null;
+  let guardianEmailNorm: string | null = null;
+  if (rawGuardianEmail) {
+    if (rawGuardianEmail.length > 255 || !EMAIL_RE.test(rawGuardianEmail)) {
+      errors.push("Invalid guardian email");
+    } else {
+      guardianEmail = rawGuardianEmail;
+      guardianEmailNorm = normalizeEmail(rawGuardianEmail);
+    }
+  }
+
+  const rawCloseDate = get("expectedCloseDate");
+  let expectedCloseDate: string | null = null;
+  if (rawCloseDate) {
+    if (!DATE_RE.test(rawCloseDate)) {
+      errors.push("Expected close date must be YYYY-MM-DD");
+    } else {
+      expectedCloseDate = rawCloseDate;
+    }
+  }
+
+  const budget = parseMoneyCell(get("budget"), "budget amount", errors);
+  const expectedValue = parseMoneyCell(get("expectedValue"), "expected value", errors);
+  const passingYear = parseIntCell(get("passingYear"), "passing year", 1950, 2035, errors);
+  const intakeYear = parseIntCell(get("intakeYear"), "intake year", 2020, 2045, errors);
+  const callAttempts = parseIntCell(get("callAttempts"), "call attempts", 0, 10000, errors);
+  const callbackAt = parseDateTimeCell(get("callbackAt"), "callback time", errors);
+  const nextFollowUpAt = parseDateTimeCell(get("nextFollowUpAt"), "next follow-up time", errors);
 
   const rawSource = get("source").toUpperCase();
   let source: (typeof LEAD_SOURCES)[number] | null = null;
@@ -339,21 +600,56 @@ function mapAndValidateRow(
   });
   errors.push(...cfResult.errors);
 
+  const strOpt = (k: string, max: number) => {
+    const v = get(k);
+    return v ? v.slice(0, max) : null;
+  };
+
   return {
     rowNumber,
     fullName,
-    companyName: get("companyName") ? get("companyName").slice(0, 200) : null,
+    companyName: verticalType === "EDUCATION" ? null : strOpt("companyName", 200),
     email,
     emailNorm,
     phone,
     phoneDigits,
-    city: get("city") ? get("city").slice(0, 120) : null,
-    service: get("service") ? get("service").slice(0, 150) : null,
+    altPhone,
+    altPhoneDigits,
+    city: strOpt("city", 120),
+    state: strOpt("state", 120),
+    dob,
+    guardianName: strOpt("guardianName", 150),
+    guardianRelation: strOpt("guardianRelation", 60),
+    guardianPhone,
+    guardianPhoneDigits,
+    guardianEmail,
+    guardianEmailNorm,
+    lastQualification: strOpt("lastQualification", 120),
+    boardUniversity: strOpt("boardUniversity", 150),
+    passingYear,
+    marksPercent: strOpt("marksPercent", 40),
+    service: strOpt("service", 150),
+    courseLevel: strOpt("courseLevel", 80),
+    intakeYear,
+    preferredCollege: strOpt("preferredCollege", 200),
+    preferredCity: strOpt("preferredCity", 120),
     budget,
+    designation: strOpt("designation", 120),
+    industry: strOpt("industry", 120),
+    companySize: strOpt("companySize", 60),
+    requirement: strOpt("requirement", 5000),
+    expectedValue,
+    expectedCloseDate,
+    clientAccount: strOpt("clientAccount", 200),
+    preferredLanguage: strOpt("preferredLanguage", 80),
+    callOutcome: strOpt("callOutcome", 80),
+    callbackAt,
+    callAttempts,
+    nextFollowUpAt,
     source,
     status,
     customFields: cfResult.values,
-    notes: get("notes") ? get("notes").slice(0, 10000) : null,
+    notes: strOpt("notes", 10000),
     errors,
   };
 }
@@ -366,6 +662,7 @@ interface ExistingLeadSnapshot {
   emailNorm: string | null;
   phone: string | null;
   phoneDigits: string | null;
+  altPhoneDigits: string | null;
   city: string | null;
   service: string | null;
   budget: string | null;
@@ -385,6 +682,7 @@ async function loadExistingDuplicatesMap(
     if (r.errors.length > 0) continue;
     if (r.emailNorm) emailSet.add(r.emailNorm);
     if (r.phoneDigits) phoneSet.add(r.phoneDigits);
+    if (r.altPhoneDigits) phoneSet.add(r.altPhoneDigits);
   }
 
   const byEmail = new Map<string, ExistingLeadSnapshot>();
@@ -398,6 +696,7 @@ async function loadExistingDuplicatesMap(
     emailNorm: leads.emailNorm,
     phone: leads.phone,
     phoneDigits: leads.phoneDigits,
+    altPhoneDigits: leads.altPhoneDigits,
     city: leads.city,
     service: leads.service,
     budget: leads.budget,
@@ -407,6 +706,12 @@ async function loadExistingDuplicatesMap(
     notes: leads.notes,
   };
 
+  const indexRow = (row: ExistingLeadSnapshot) => {
+    if (row.emailNorm && !byEmail.has(row.emailNorm)) byEmail.set(row.emailNorm, row);
+    if (row.phoneDigits && !byPhone.has(row.phoneDigits)) byPhone.set(row.phoneDigits, row);
+    if (row.altPhoneDigits && !byPhone.has(row.altPhoneDigits)) byPhone.set(row.altPhoneDigits, row);
+  };
+
   const emails = Array.from(emailSet);
   for (let i = 0; i < emails.length; i += LOOKUP_CHUNK_SIZE) {
     const chunk = emails.slice(i, i + LOOKUP_CHUNK_SIZE);
@@ -414,23 +719,22 @@ async function loadExistingDuplicatesMap(
       .select(selectCols)
       .from(leads)
       .where(and(eq(leads.workspaceId, workspaceId), inArray(leads.emailNorm, chunk)));
-    for (const row of rows) {
-      if (row.emailNorm && !byEmail.has(row.emailNorm)) byEmail.set(row.emailNorm, row);
-      if (row.phoneDigits && !byPhone.has(row.phoneDigits)) byPhone.set(row.phoneDigits, row);
-    }
+    for (const row of rows) indexRow(row);
   }
 
   const phones = Array.from(phoneSet);
   for (let i = 0; i < phones.length; i += LOOKUP_CHUNK_SIZE) {
     const chunk = phones.slice(i, i + LOOKUP_CHUNK_SIZE);
-    const rows = await db
+    const rowsPrimary = await db
       .select(selectCols)
       .from(leads)
       .where(and(eq(leads.workspaceId, workspaceId), inArray(leads.phoneDigits, chunk)));
-    for (const row of rows) {
-      if (row.phoneDigits && !byPhone.has(row.phoneDigits)) byPhone.set(row.phoneDigits, row);
-      if (row.emailNorm && !byEmail.has(row.emailNorm)) byEmail.set(row.emailNorm, row);
-    }
+    for (const row of rowsPrimary) indexRow(row);
+    const rowsAlt = await db
+      .select(selectCols)
+      .from(leads)
+      .where(and(eq(leads.workspaceId, workspaceId), inArray(leads.altPhoneDigits, chunk)));
+    for (const row of rowsAlt) indexRow(row);
   }
 
   return { byEmail, byPhone };
@@ -513,45 +817,149 @@ function assertMappingValid(headers: string[], mapping: ColumnMapping) {
 }
 
 export class CrmImportService {
-  async generateTemplate(format: "csv" | "xlsx") {
-    const headers = [
-      "Full Name",
-      "Company Name",
-      "Email",
-      "Phone",
-      "City",
-      "Service",
-      "Budget",
-      "Source",
-      "Status",
-      "Notes",
-    ];
-    const sampleRows = [
-      [
-        "Aarav Sharma",
-        "Sample Edu Pvt Ltd",
-        "aarav.sample@example.test",
-        "+91 9876543210",
-        "Mumbai",
-        "MBA",
-        "50000",
-        "WEBSITE",
-        "NEW",
-        "Fake sample row — replace with your own data",
-      ],
-      [
-        "Diya Verma",
-        "Demo Studio",
-        "diya.demo@example.test",
-        "+91 9123456789",
-        "Delhi",
-        "SEO",
-        "35000",
-        "REFERRAL",
-        "CONTACTED",
-        "Fake sample row — consent is never imported automatically",
-      ],
-    ];
+  async generateTemplate(format: "csv" | "xlsx", verticalType: VerticalType = "SALES") {
+    let headers: string[];
+    let sampleRows: string[][];
+    let fileStem = "origin-crm-leads-template";
+
+    if (verticalType === "EDUCATION") {
+      fileStem = "origin-crm-students-template";
+      headers = [
+        "Student Name",
+        "Phone",
+        "Alternate Phone",
+        "Email",
+        "City",
+        "State",
+        "Date of Birth",
+        "Guardian Name",
+        "Guardian Relation",
+        "Guardian Phone",
+        "Guardian Email",
+        "Last Qualification",
+        "Board/University",
+        "Passing Year",
+        "Marks",
+        "Course",
+        "Course Level",
+        "Intake Year",
+        "Preferred College",
+        "Preferred City",
+        "Budget",
+        "Source",
+        "Status",
+        "Notes",
+      ];
+      sampleRows = [
+        [
+          "Aarav Sample",
+          "+91 9876543210",
+          "+91 9876500001",
+          "aarav.sample@example.test",
+          "Pune",
+          "Maharashtra",
+          "2004-05-12",
+          "Rajesh Sample",
+          "Father",
+          "+91 9822000001",
+          "rajesh.sample@example.test",
+          "12th Science",
+          "CBSE",
+          "2023",
+          "88%",
+          "B.Tech",
+          "UG",
+          "2026",
+          "Sample Engineering College",
+          "Bengaluru",
+          "400000",
+          "WEBSITE",
+          "NEW",
+          "Fake sample row — student and guardian consent are never imported automatically",
+        ],
+      ];
+    } else if (verticalType === "BPO") {
+      fileStem = "origin-crm-bpo-leads-template";
+      headers = [
+        "Full Name",
+        "Phone",
+        "Alternate Phone",
+        "Email",
+        "City",
+        "State",
+        "Client Account",
+        "Campaign",
+        "Preferred Language",
+        "Call Outcome",
+        "Callback Time",
+        "Call Attempts",
+        "Source",
+        "Status",
+        "Notes",
+      ];
+      sampleRows = [
+        [
+          "Rohan Sample",
+          "+91 9876500111",
+          "",
+          "rohan.sample@example.test",
+          "Mumbai",
+          "Maharashtra",
+          "Demo FinTech",
+          "Renewal Calls",
+          "Hindi",
+          "CALLBACK",
+          "2026-12-30T15:00",
+          "1",
+          "OUTBOUND",
+          "CONTACTED",
+          "Fake sample row — consent is never imported automatically",
+        ],
+      ];
+    } else {
+      headers = [
+        "Full Name",
+        "Company Name",
+        "Designation",
+        "Industry",
+        "Company Size",
+        "Email",
+        "Phone",
+        "Alternate Phone",
+        "City",
+        "State",
+        "Service",
+        "Requirement",
+        "Expected Value",
+        "Expected Close Date",
+        "Budget",
+        "Source",
+        "Status",
+        "Notes",
+      ];
+      sampleRows = [
+        [
+          "Diya Sample",
+          "Demo Studio Pvt Ltd",
+          "Marketing Head",
+          "Retail",
+          "11-50",
+          "diya.sample@example.test",
+          "+91 9123456789",
+          "",
+          "Delhi",
+          "Delhi",
+          "SEO",
+          "Monthly SEO retainer for e-commerce store",
+          "120000",
+          "2027-01-31",
+          "100000",
+          "REFERRAL",
+          "CONTACTED",
+          "Fake sample row — consent is never imported automatically",
+        ],
+      ];
+    }
 
     if (format === "xlsx") {
       const sheetData = [
@@ -564,7 +972,7 @@ export class CrmImportService {
       const buffer: Buffer = await (out as any).toBuffer();
       return {
         buffer,
-        fileName: "origin-crm-leads-template.xlsx",
+        fileName: `${fileStem}.xlsx`,
         contentType:
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       };
@@ -576,7 +984,7 @@ export class CrmImportService {
         .join("\r\n") + "\r\n";
     return {
       buffer: Buffer.from(csv, "utf8"),
-      fileName: "origin-crm-leads-template.csv",
+      fileName: `${fileStem}.csv`,
       contentType: "text/csv; charset=utf-8",
     };
   }
@@ -584,9 +992,11 @@ export class CrmImportService {
   async parseUpload(actor: CrmActor, buffer: Buffer, fileName: string) {
     await pruneExpiredInDb();
     const parsed = await parseUploadedFile(buffer, fileName);
-    const customFields = (
-      await crmPhase1BService.listCustomFields(actor.workspaceId)
-    ).filter((f) => f.isActive);
+    const [customFieldsRaw, verticalType] = await Promise.all([
+      crmPhase1BService.listCustomFields(actor.workspaceId),
+      getWorkspaceVertical(actor.workspaceId),
+    ]);
+    const customFields = customFieldsRaw.filter((f) => f.isActive);
 
     const id = uuidv4();
     await db.insert(crmImportSessions).values({
@@ -601,7 +1011,7 @@ export class CrmImportService {
     });
 
     const mappableFields = [
-      ...MAPPABLE_LEAD_FIELDS,
+      ...MAPPABLE_FIELDS_BY_VERTICAL[verticalType],
       ...customFields.map((cf) => `cf:${cf.fieldKey}`),
     ];
 
@@ -609,6 +1019,7 @@ export class CrmImportService {
       uploadId: id,
       fileName: fileName.slice(0, 255),
       fileType: parsed.fileType,
+      verticalType,
       totalRows: parsed.rows.length,
       headers: parsed.headers,
       suggestedMapping: suggestColumnMapping(parsed.headers, customFields),
@@ -629,14 +1040,23 @@ export class CrmImportService {
     const session = await getDbSession(actor, uploadId);
     assertMappingValid(session.headers, mapping);
 
-    const [stages, customFields] = await Promise.all([
+    const [stages, customFields, verticalType] = await Promise.all([
       crmPhase1BService.listLeadStages(actor.workspaceId),
       crmPhase1BService.listCustomFields(actor.workspaceId),
+      getWorkspaceVertical(actor.workspaceId),
     ]);
 
     const headerIdx = new Map(session.headers.map((h, i) => [h, i]));
     const mappedRows = session.rows.map((raw, i) =>
-      mapAndValidateRow(raw, i + 2, headerIdx, mapping, stages, customFields),
+      mapAndValidateRow(
+        raw,
+        i + 2,
+        headerIdx,
+        mapping,
+        stages,
+        customFields,
+        verticalType,
+      ),
     );
 
     const { byEmail, byPhone } = await loadExistingDuplicatesMap(
@@ -684,10 +1104,12 @@ export class CrmImportService {
       } else {
         const dupDb =
           (r.emailNorm && byEmail.get(r.emailNorm)) ||
-          (r.phoneDigits && byPhone.get(r.phoneDigits));
+          (r.phoneDigits && byPhone.get(r.phoneDigits)) ||
+          (r.altPhoneDigits && byPhone.get(r.altPhoneDigits));
         const dupInFile =
           (r.emailNorm && seenEmail.has(r.emailNorm)) ||
-          (r.phoneDigits && seenPhone.has(r.phoneDigits));
+          (r.phoneDigits && seenPhone.has(r.phoneDigits)) ||
+          (r.altPhoneDigits && seenPhone.has(r.altPhoneDigits));
 
         if (dupDb || dupInFile) {
           duplicateCount++;
@@ -701,6 +1123,7 @@ export class CrmImportService {
 
         if (r.emailNorm) seenEmail.add(r.emailNorm);
         if (r.phoneDigits) seenPhone.add(r.phoneDigits);
+        if (r.altPhoneDigits) seenPhone.add(r.altPhoneDigits);
       }
 
       if (previewRows.length < 20) {
@@ -738,17 +1161,27 @@ export class CrmImportService {
     const session = await getDbSession(actor, uploadId);
     assertMappingValid(session.headers, mapping);
 
-    const [stages, customFields, assignRules, activeUserIds] = await Promise.all([
-      crmPhase1BService.listLeadStages(actor.workspaceId),
-      crmPhase1BService.listCustomFields(actor.workspaceId),
-      crmPhase1BService.listAssignmentRules(actor.workspaceId),
-      crmPhase1BService.getActiveInternalUserIds(actor.workspaceId),
-    ]);
+    const [stages, customFields, assignRules, activeUserIds, verticalType] =
+      await Promise.all([
+        crmPhase1BService.listLeadStages(actor.workspaceId),
+        crmPhase1BService.listCustomFields(actor.workspaceId),
+        crmPhase1BService.listAssignmentRules(actor.workspaceId),
+        crmPhase1BService.getActiveInternalUserIds(actor.workspaceId),
+        getWorkspaceVertical(actor.workspaceId),
+      ]);
     const preloadedRules = { rules: assignRules, activeUserIds };
 
     const headerIdx = new Map(session.headers.map((h, i) => [h, i]));
     const mappedRows = session.rows.map((raw, i) =>
-      mapAndValidateRow(raw, i + 2, headerIdx, mapping, stages, customFields),
+      mapAndValidateRow(
+        raw,
+        i + 2,
+        headerIdx,
+        mapping,
+        stages,
+        customFields,
+        verticalType,
+      ),
     );
 
     const { byEmail, byPhone } = await loadExistingDuplicatesMap(
@@ -792,7 +1225,8 @@ export class CrmImportService {
 
         const existing =
           (r.emailNorm ? byEmail.get(r.emailNorm) : undefined) ||
-          (r.phoneDigits ? byPhone.get(r.phoneDigits) : undefined);
+          (r.phoneDigits ? byPhone.get(r.phoneDigits) : undefined) ||
+          (r.altPhoneDigits ? byPhone.get(r.altPhoneDigits) : undefined);
 
         if (existing) {
           if (duplicateMode === "SKIP") {
@@ -810,9 +1244,45 @@ export class CrmImportService {
             patch.phone = r.phone;
             patch.phoneDigits = r.phoneDigits;
           }
+          if (r.altPhone) {
+            patch.altPhone = r.altPhone;
+            patch.altPhoneDigits = r.altPhoneDigits;
+          }
           if (r.city) patch.city = r.city;
+          if (r.state) patch.state = r.state;
+          if (r.dob) patch.dob = r.dob;
+          if (r.guardianName) patch.guardianName = r.guardianName;
+          if (r.guardianRelation) patch.guardianRelation = r.guardianRelation;
+          if (r.guardianPhone) {
+            patch.guardianPhone = r.guardianPhone;
+            patch.guardianPhoneDigits = r.guardianPhoneDigits;
+          }
+          if (r.guardianEmail) {
+            patch.guardianEmail = r.guardianEmail;
+            patch.guardianEmailNorm = r.guardianEmailNorm;
+          }
+          if (r.lastQualification) patch.lastQualification = r.lastQualification;
+          if (r.boardUniversity) patch.boardUniversity = r.boardUniversity;
+          if (r.passingYear !== null) patch.passingYear = r.passingYear;
+          if (r.marksPercent) patch.marksPercent = r.marksPercent;
           if (r.service) patch.service = r.service;
+          if (r.courseLevel) patch.courseLevel = r.courseLevel;
+          if (r.intakeYear !== null) patch.intakeYear = r.intakeYear;
+          if (r.preferredCollege) patch.preferredCollege = r.preferredCollege;
+          if (r.preferredCity) patch.preferredCity = r.preferredCity;
           if (r.budget !== null) patch.budget = r.budget;
+          if (r.designation) patch.designation = r.designation;
+          if (r.industry) patch.industry = r.industry;
+          if (r.companySize) patch.companySize = r.companySize;
+          if (r.requirement) patch.requirement = r.requirement;
+          if (r.expectedValue !== null) patch.expectedValue = r.expectedValue;
+          if (r.expectedCloseDate) patch.expectedCloseDate = r.expectedCloseDate;
+          if (r.clientAccount) patch.clientAccount = r.clientAccount;
+          if (r.preferredLanguage) patch.preferredLanguage = r.preferredLanguage;
+          if (r.callOutcome) patch.callOutcome = r.callOutcome;
+          if (r.callbackAt) patch.callbackAt = r.callbackAt;
+          if (r.callAttempts !== null) patch.callAttempts = r.callAttempts;
+          if (r.nextFollowUpAt) patch.nextFollowUpAt = r.nextFollowUpAt;
           if (r.source) patch.source = r.source;
           if (r.status) patch.status = r.status;
           if (r.notes) patch.notes = r.notes;
@@ -827,6 +1297,7 @@ export class CrmImportService {
             Object.assign(existing, patch);
             if (patch.emailNorm) byEmail.set(patch.emailNorm, existing);
             if (patch.phoneDigits) byPhone.set(patch.phoneDigits, existing);
+            if (patch.altPhoneDigits) byPhone.set(patch.altPhoneDigits, existing);
           } else {
             skippedCount++;
           }
@@ -870,14 +1341,45 @@ export class CrmImportService {
           emailNorm: r.emailNorm,
           phone: r.phone,
           phoneDigits: r.phoneDigits,
+          altPhone: r.altPhone,
+          altPhoneDigits: r.altPhoneDigits,
           city: r.city,
+          state: r.state,
+          dob: r.dob,
+          guardianName: r.guardianName,
+          guardianRelation: r.guardianRelation,
+          guardianPhone: r.guardianPhone,
+          guardianPhoneDigits: r.guardianPhoneDigits,
+          guardianEmail: r.guardianEmail,
+          guardianEmailNorm: r.guardianEmailNorm,
+          guardianConsentStatus: "UNKNOWN", // NEVER import guardian consent automatically
+          lastQualification: r.lastQualification,
+          boardUniversity: r.boardUniversity,
+          passingYear: r.passingYear,
+          marksPercent: r.marksPercent,
           service: r.service,
+          courseLevel: r.courseLevel,
+          intakeYear: r.intakeYear,
+          preferredCollege: r.preferredCollege,
+          preferredCity: r.preferredCity,
           budget: r.budget,
+          designation: r.designation,
+          industry: r.industry,
+          companySize: r.companySize,
+          requirement: r.requirement,
+          expectedValue: r.expectedValue,
+          expectedCloseDate: r.expectedCloseDate,
+          clientAccount: r.clientAccount,
+          preferredLanguage: r.preferredLanguage,
+          callOutcome: r.callOutcome,
+          callbackAt: r.callbackAt,
+          callAttempts: r.callAttempts ?? 0,
+          nextFollowUpAt: r.nextFollowUpAt,
           source: r.source ?? "OTHER",
           status: r.status ?? defaultStage,
           customFieldsJson:
             Object.keys(r.customFields).length > 0 ? r.customFields : null,
-          consentStatus: "UNKNOWN",
+          consentStatus: "UNKNOWN", // NEVER import consent automatically
           dndCall: false,
           dndWhatsapp: false,
           dndEmail: false,
@@ -900,6 +1402,7 @@ export class CrmImportService {
           emailNorm: r.emailNorm,
           phone: r.phone,
           phoneDigits: r.phoneDigits,
+          altPhoneDigits: r.altPhoneDigits,
           city: r.city,
           service: r.service,
           budget: r.budget,
@@ -910,6 +1413,7 @@ export class CrmImportService {
         };
         if (r.emailNorm) byEmail.set(r.emailNorm, snap);
         if (r.phoneDigits) byPhone.set(r.phoneDigits, snap);
+        if (r.altPhoneDigits) byPhone.set(r.altPhoneDigits, snap);
       }
 
       if (toInsert.length > 0 || toUpdate.length > 0) {

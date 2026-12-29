@@ -32,6 +32,7 @@ import { CrmActivitiesTimeline } from "./CrmActivitiesTimeline";
 import { CrmFollowUpsPanel } from "./CrmFollowUpsPanel";
 import { CrmConsentPanel } from "./CrmConsentPanel";
 import { useAuthStore } from "@/stores";
+import { useCrmConfig } from "@/hooks/useCrmConfig";
 
 export default function ContactDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -50,6 +51,8 @@ export default function ContactDetailPage() {
   const [eraseLoading, setEraseLoading] = useState(false);
   const user = useAuthStore((s) => s.user);
   const isAdmin = user?.role === "Admin";
+  const { verticalType } = useCrmConfig();
+  const isEdu = verticalType === "EDUCATION";
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -138,7 +141,7 @@ export default function ContactDetailPage() {
         className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-4 w-4" />
-        Back to Contacts
+        Back to {isEdu ? "Students & Guardians" : "Contacts"}
       </Link>
 
       <PageHeader
@@ -218,9 +221,29 @@ export default function ContactDetailPage() {
                 <span>{contact.phone || "—"}</span>
               </dd>
             </div>
+            {isEdu && (
+              <>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Type</dt>
+                  <dd className="mt-1">
+                    <Badge variant="secondary">
+                      {contact.contactType || "STUDENT"}
+                    </Badge>
+                  </dd>
+                </div>
+                {contact.relation && (
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Relation</dt>
+                    <dd className="mt-0.5">{contact.relation}</dd>
+                  </div>
+                )}
+              </>
+            )}
             <div>
-              <dt className="text-xs text-muted-foreground">City</dt>
-              <dd className="mt-0.5">{contact.city || "—"}</dd>
+              <dt className="text-xs text-muted-foreground">City / State</dt>
+              <dd className="mt-0.5">
+                {[contact.city, contact.state].filter(Boolean).join(", ") || "—"}
+              </dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">Portal visibility</dt>

@@ -47,6 +47,7 @@ import {
   getApiErrorMessage,
   type Company,
   type Contact,
+  type ContactType,
   type CrmCompanyRef,
   type CrmUserRef,
 } from "@/services/crm.service";
@@ -55,6 +56,13 @@ import {
   PaginationBar,
   formatShortDate,
 } from "./crmUi";
+import { useCrmConfig } from "@/hooks/useCrmConfig";
+
+const CONTACT_TYPE_OPTIONS: Array<{ value: ContactType; label: string }> = [
+  { value: "STUDENT", label: "Student" },
+  { value: "GUARDIAN", label: "Guardian" },
+  { value: "GENERAL", label: "General" },
+];
 
 export function ContactFormDialog({
   open,
@@ -73,6 +81,8 @@ export function ContactFormDialog({
   owners: CrmUserRef[];
   onSaved: () => void | Promise<void>;
 }) {
+  const { verticalType } = useCrmConfig();
+  const isEdu = verticalType === "EDUCATION";
   const [form, setForm] = useState({
     firstName: "",
     lastName: "",
@@ -80,6 +90,9 @@ export function ContactFormDialog({
     email: "",
     phone: "",
     city: "",
+    state: "",
+    contactType: "GENERAL" as ContactType,
+    relation: "",
     jobTitle: "",
     isPrimary: false,
     isClientVisible: false,
@@ -97,6 +110,9 @@ export function ContactFormDialog({
         email: contact.email || "",
         phone: contact.phone || "",
         city: contact.city || "",
+        state: contact.state || "",
+        contactType: contact.contactType || "GENERAL",
+        relation: contact.relation || "",
         jobTitle: contact.jobTitle || "",
         isPrimary: contact.isPrimary,
         isClientVisible: contact.isClientVisible,
@@ -110,13 +126,16 @@ export function ContactFormDialog({
         email: "",
         phone: "",
         city: "",
+        state: "",
+        contactType: isEdu ? "STUDENT" : "GENERAL",
+        relation: "",
         jobTitle: "",
         isPrimary: false,
         isClientVisible: false,
         ownerId: "",
       });
     }
-  }, [open, contact, defaultCompanyId]);
+  }, [open, contact, defaultCompanyId, isEdu]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,6 +152,9 @@ export function ContactFormDialog({
         email: form.email.trim() || null,
         phone: form.phone.trim() || null,
         city: form.city.trim() || null,
+        state: form.state.trim() || null,
+        contactType: form.contactType,
+        relation: form.relation.trim() || null,
         jobTitle: form.jobTitle.trim() || null,
         isPrimary: form.isPrimary,
         isClientVisible: form.isClientVisible,
@@ -210,15 +232,59 @@ export function ContactFormDialog({
                 />
               </div>
               <div>
-                <Label className="mb-1.5 block text-xs">Job Title</Label>
+                <Label className="mb-1.5 block text-xs">State</Label>
                 <Input
-                  value={form.jobTitle}
-                  onChange={(e) => setForm({ ...form, jobTitle: e.target.value })}
-                  placeholder="e.g. Marketing Head"
+                  value={form.state}
+                  onChange={(e) => setForm({ ...form, state: e.target.value })}
+                  placeholder="e.g. Karnataka"
+                  maxLength={120}
                 />
               </div>
+              {isEdu ? (
+                <>
+                  <div>
+                    <Label className="mb-1.5 block text-xs">Type</Label>
+                    <Select
+                      value={form.contactType}
+                      onValueChange={(v) =>
+                        setForm({ ...form, contactType: v as ContactType })
+                      }
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CONTACT_TYPE_OPTIONS.map((o) => (
+                          <SelectItem key={o.value} value={o.value}>
+                            {o.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label className="mb-1.5 block text-xs">Relation (if Guardian)</Label>
+                    <Input
+                      value={form.relation}
+                      onChange={(e) => setForm({ ...form, relation: e.target.value })}
+                      placeholder="e.g. Father, Mother"
+                    />
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <Label className="mb-1.5 block text-xs">Job Title</Label>
+                  <Input
+                    value={form.jobTitle}
+                    onChange={(e) => setForm({ ...form, jobTitle: e.target.value })}
+                    placeholder="e.g. Marketing Head"
+                  />
+                </div>
+              )}
               <div>
-                <Label className="mb-1.5 block text-xs">Company</Label>
+                <Label className="mb-1.5 block text-xs">
+                  {isEdu ? "Institution (optional)" : "Company"}
+                </Label>
                 <Select
                   value={form.companyId || "__none__"}
                   onValueChange={(v) =>
@@ -226,10 +292,12 @@ export function ContactFormDialog({
                   }
                 >
                   <SelectTrigger className="w-full">
-                    <SelectValue placeholder="No company" />
+                    <SelectValue placeholder="None" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="__none__">No company</SelectItem>
+                    <SelectItem value="__none__">
+                      {isEdu ? "No institution" : "No company"}
+                    </SelectItem>
                     {companies.map((c) => (
                       <SelectItem key={c.id} value={c.id}>
                         {c.name}
@@ -314,7 +382,10 @@ export default function ContactsPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [companyId, setCompanyId] = useState("ALL");
+  const [contactType, setContactType] = useState("ALL");
   const [ownerId, setOwnerId] = useState("ALL");
+  const { verticalType } = useCrmConfig();
+  const isEdu = verticalType === "EDUCATION";
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -347,6 +418,7 @@ export default function ContactsPage() {
       const res = await crmService.listContacts({
         search: debouncedSearch || undefined,
         companyId: companyId !== "ALL" ? companyId : undefined,
+        contactType: contactType !== "ALL" ? contactType : undefined,
         ownerId: ownerId !== "ALL" ? ownerId : undefined,
         page,
         pageSize,
@@ -358,7 +430,7 @@ export default function ContactsPage() {
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, companyId, ownerId, page]);
+  }, [debouncedSearch, companyId, contactType, ownerId, page]);
 
   useEffect(() => {
     void load();
@@ -366,6 +438,7 @@ export default function ContactsPage() {
 
   const activeFilters =
     (companyId !== "ALL" ? 1 : 0) +
+    (contactType !== "ALL" ? 1 : 0) +
     (ownerId !== "ALL" ? 1 : 0) +
     (search ? 1 : 0);
 
@@ -373,6 +446,7 @@ export default function ContactsPage() {
     setSearch("");
     setDebouncedSearch("");
     setCompanyId("ALL");
+    setContactType("ALL");
     setOwnerId("ALL");
     setPage(1);
   };
@@ -395,9 +469,13 @@ export default function ContactsPage() {
   return (
     <div className="mx-auto w-full min-w-0 space-y-4 pb-8">
       <PageHeader
-        title="Contacts"
+        title={isEdu ? "Students & Guardians" : "Contacts"}
         badge={total}
-        description="People connected to your companies and accounts."
+        description={
+          isEdu
+            ? "Student and parent/guardian contact records."
+            : "People connected to your companies and accounts."
+        }
         actions={
           <Button
             type="button"
@@ -408,7 +486,7 @@ export default function ContactsPage() {
             className="min-h-[44px] w-full cursor-pointer gap-1.5 sm:min-h-[38px] sm:w-auto"
           >
             <Plus className="h-4 w-4" />
-            New Contact
+            {isEdu ? "New Student / Guardian" : "New Contact"}
           </Button>
         }
       />
@@ -419,12 +497,35 @@ export default function ContactsPage() {
             <SearchInput
               value={search}
               onChange={setSearch}
-              placeholder="Name, email, phone, city or job title..."
+              placeholder="Name, email, phone, city or relation..."
               ariaLabel="Search contacts"
             />
           </FilterField>
         </div>
-        <FilterField label="Company">
+        {isEdu && (
+          <FilterField label="Type">
+            <Select
+              value={contactType}
+              onValueChange={(v) => {
+                setContactType(v);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="min-h-[44px] w-full sm:min-h-[38px] sm:w-[150px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All types</SelectItem>
+                {CONTACT_TYPE_OPTIONS.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </FilterField>
+        )}
+        <FilterField label={isEdu ? "Institution" : "Company"}>
           <Select
             value={companyId}
             onValueChange={(v) => {
@@ -576,7 +677,7 @@ export default function ContactsPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Contact</TableHead>
-                      <TableHead>Company</TableHead>
+                      <TableHead>{isEdu ? "Institution" : "Company"}</TableHead>
                       <TableHead>Email / Phone</TableHead>
                       <TableHead>Owner</TableHead>
                       <TableHead>Created</TableHead>
@@ -598,20 +699,30 @@ export default function ContactsPage() {
                               >
                                 {fullName}
                               </Link>
+                              {isEdu && contact.contactType && (
+                                <Badge variant="outline" className="text-[10px]">
+                                  {contact.contactType}
+                                </Badge>
+                              )}
                               {contact.isPrimary && (
                                 <Badge variant="secondary" className="text-[10px]">
                                   Primary
                                 </Badge>
                               )}
                             </div>
-                            {contact.jobTitle && (
+                            {!isEdu && contact.jobTitle && (
                               <div className="text-xs text-muted-foreground">
                                 {contact.jobTitle}
                               </div>
                             )}
-                            {contact.city && (
+                            {isEdu && contact.relation && (
                               <div className="text-xs text-muted-foreground">
-                                {contact.city}
+                                Relation: {contact.relation}
+                              </div>
+                            )}
+                            {(contact.city || contact.state) && (
+                              <div className="text-xs text-muted-foreground">
+                                {[contact.city, contact.state].filter(Boolean).join(", ")}
                               </div>
                             )}
                           </TableCell>

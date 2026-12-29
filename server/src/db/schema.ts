@@ -1206,8 +1206,12 @@ export const companies = mysqlTable(
     workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
     name: varchar("name", { length: 200 }).notNull(),
     industry: varchar("industry", { length: 120 }),
+    institutionType: varchar("institution_type", { length: 80 }),
     gstNumber: varchar("gst_number", { length: 32 }),
     city: varchar("city", { length: 120 }),
+    state: varchar("state", { length: 120 }),
+    coursesOffered: text("courses_offered"),
+    contactPerson: varchar("contact_person", { length: 150 }),
     website: varchar("website", { length: 255 }),
     phone: varchar("phone", { length: 40 }),
     email: varchar("email", { length: 255 }),
@@ -1259,6 +1263,11 @@ export const contacts = mysqlTable(
     phone: varchar("phone", { length: 40 }),
     phoneDigits: varchar("phone_digits", { length: 20 }),
     city: varchar("city", { length: 120 }),
+    state: varchar("state", { length: 120 }),
+    contactType: mysqlEnum("contact_type", ["GENERAL", "STUDENT", "GUARDIAN"])
+      .default("GENERAL")
+      .notNull(),
+    relation: varchar("relation", { length: 60 }),
     jobTitle: varchar("job_title", { length: 120 }),
     isPrimary: boolean("is_primary").default(false).notNull(),
     isClientVisible: boolean("is_client_visible").default(false).notNull(),
@@ -1423,9 +1432,51 @@ export const leads = mysqlTable(
     emailNorm: varchar("email_norm", { length: 255 }),
     phone: varchar("phone", { length: 40 }),
     phoneDigits: varchar("phone_digits", { length: 20 }),
+    altPhone: varchar("alt_phone", { length: 40 }),
+    altPhoneDigits: varchar("alt_phone_digits", { length: 20 }),
     city: varchar("city", { length: 120 }),
+    state: varchar("state", { length: 120 }),
+    dob: date("dob", { mode: "string" }),
+    // Education — Guardian
+    guardianName: varchar("guardian_name", { length: 150 }),
+    guardianRelation: varchar("guardian_relation", { length: 60 }),
+    guardianPhone: varchar("guardian_phone", { length: 40 }),
+    guardianPhoneDigits: varchar("guardian_phone_digits", { length: 20 }),
+    guardianEmail: varchar("guardian_email", { length: 255 }),
+    guardianEmailNorm: varchar("guardian_email_norm", { length: 255 }),
+    guardianConsentStatus: mysqlEnum("guardian_consent_status", [
+      "UNKNOWN",
+      "GRANTED",
+      "WITHDRAWN",
+    ])
+      .default("UNKNOWN")
+      .notNull(),
+    // Education — Academics
+    lastQualification: varchar("last_qualification", { length: 120 }),
+    boardUniversity: varchar("board_university", { length: 150 }),
+    passingYear: int("passing_year"),
+    marksPercent: varchar("marks_percent", { length: 40 }),
+    // Education — Interest
     service: varchar("service", { length: 150 }),
+    courseLevel: varchar("course_level", { length: 80 }),
+    intakeYear: int("intake_year"),
+    preferredCollege: varchar("preferred_college", { length: 200 }),
+    preferredCity: varchar("preferred_city", { length: 120 }),
     budget: decimal("budget", { precision: 15, scale: 2 }),
+    // Sales-specific
+    designation: varchar("designation", { length: 120 }),
+    industry: varchar("industry", { length: 120 }),
+    companySize: varchar("company_size", { length: 60 }),
+    requirement: text("requirement"),
+    expectedValue: decimal("expected_value", { precision: 15, scale: 2 }),
+    expectedCloseDate: date("expected_close_date", { mode: "string" }),
+    // BPO-specific
+    clientAccount: varchar("client_account", { length: 200 }),
+    preferredLanguage: varchar("preferred_language", { length: 80 }),
+    callOutcome: varchar("call_outcome", { length: 80 }),
+    callbackAt: timestamp("callback_at", { mode: "date" }),
+    callAttempts: int("call_attempts").default(0).notNull(),
+    nextFollowUpAt: timestamp("next_follow_up_at", { mode: "date" }),
     source: mysqlEnum("source", [
       "WEBSITE",
       "REFERRAL",
@@ -1468,6 +1519,10 @@ export const leads = mysqlTable(
     index("leads_ws_email_idx").on(table.workspaceId, table.email),
     index("idx_leads_ws_email_norm").on(table.workspaceId, table.emailNorm),
     index("idx_leads_ws_phone_digits").on(table.workspaceId, table.phoneDigits),
+    index("idx_leads_ws_alt_phone_digits").on(
+      table.workspaceId,
+      table.altPhoneDigits,
+    ),
     index("leads_owner_idx").on(table.ownerId),
     foreignKey({
       name: "fk_leads_ws",

@@ -431,15 +431,63 @@ function parseJsonObject<T>(val: unknown): T | null {
   return null;
 }
 
+function parseOptionalDateTime(val: unknown): Date | null | undefined {
+  if (val === undefined) return undefined;
+  if (val === null || val === "") return null;
+  const dt = new Date(String(val));
+  if (Number.isNaN(dt.getTime())) {
+    throw new AppError("Invalid date/time value.", 400, "VALIDATION_ERROR");
+  }
+  return dt;
+}
+
+function assertValidDob(dob: string | null | undefined) {
+  if (!dob) return;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+    throw new AppError("Date of birth must be YYYY-MM-DD.", 400, "VALIDATION_ERROR");
+  }
+  const dt = new Date(`${dob}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime())) {
+    throw new AppError("Invalid date of birth.", 400, "VALIDATION_ERROR");
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  if (dob > today) {
+    throw new AppError(
+      "Date of birth cannot be in the future.",
+      400,
+      "VALIDATION_ERROR",
+    );
+  }
+}
+
+async function getWorkspaceVerticalType(
+  workspaceId: string,
+): Promise<VerticalType> {
+  const [ws] = await db
+    .select({ verticalType: workspaces.verticalType })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .limit(1);
+  return ws && isValidVerticalType(ws.verticalType) ? ws.verticalType : "SALES";
+}
+
 async function checkDuplicateLead(
   actor: CrmActor,
   emailNorm: string | null,
   phoneDigits: string | null,
   excludeLeadId?: string,
+  altPhoneDigits: string | null = null,
 ) {
   const matchClauses: SQL[] = [];
   if (emailNorm) matchClauses.push(eq(leads.emailNorm, emailNorm));
-  if (phoneDigits) matchClauses.push(eq(leads.phoneDigits, phoneDigits));
+  if (phoneDigits) {
+    matchClauses.push(eq(leads.phoneDigits, phoneDigits));
+    matchClauses.push(eq(leads.altPhoneDigits, phoneDigits));
+  }
+  if (altPhoneDigits) {
+    matchClauses.push(eq(leads.phoneDigits, altPhoneDigits));
+    matchClauses.push(eq(leads.altPhoneDigits, altPhoneDigits));
+  }
   if (matchClauses.length === 0) return;
 
   const conds: SQL[] = [
@@ -456,6 +504,7 @@ async function checkDuplicateLead(
       emailNorm: leads.emailNorm,
       phone: leads.phone,
       phoneDigits: leads.phoneDigits,
+      altPhoneDigits: leads.altPhoneDigits,
       status: leads.status,
       ownerId: leads.ownerId,
     })
@@ -467,7 +516,14 @@ async function checkDuplicateLead(
 
   const matchedBy: string[] = [];
   if (emailNorm && match.emailNorm === emailNorm) matchedBy.push("email");
-  if (phoneDigits && match.phoneDigits === phoneDigits) matchedBy.push("phone");
+  const phoneMatched =
+    (phoneDigits &&
+      (match.phoneDigits === phoneDigits ||
+        match.altPhoneDigits === phoneDigits)) ||
+    (altPhoneDigits &&
+      (match.phoneDigits === altPhoneDigits ||
+        match.altPhoneDigits === altPhoneDigits));
+  if (phoneMatched) matchedBy.push("phone");
 
   // Privacy guard: NEVER reveal another user's record details if caller cannot view it!
   const { ownerIds } = await getAllowedOwnerIds(actor);
@@ -672,6 +728,13 @@ export class CrmService {
       status?: string;
       source?: string;
       ownerId?: string;
+      city?: string;
+      state?: string;
+      service?: string;
+      courseLevel?: string;
+      intakeYear?: string;
+      callOutcome?: string;
+      preferredLanguage?: string;
       customFilters?: Record<string, string>;
       page?: unknown;
       pageSize?: unknown;
@@ -693,6 +756,35 @@ export class CrmService {
     if (query.source && query.source !== "ALL") {
       conditions.push(eq(leads.source, query.source as any));
     }
+    if (query.city && query.city.trim()) {
+      conditions.push(like(leads.city, `%${escapeLike(query.city.trim())}%`));
+    }
+    if (query.state && query.state.trim()) {
+      conditions.push(like(leads.state, `%${escapeLike(query.state.trim())}%`));
+    }
+    if (query.service && query.service.trim()) {
+      conditions.push(
+        like(leads.service, `%${escapeLike(query.service.trim())}%`),
+      );
+    }
+    if (query.courseLevel && query.courseLevel !== "ALL") {
+      conditions.push(eq(leads.courseLevel, query.courseLevel.trim()));
+    }
+    if (query.intakeYear && query.intakeYear !== "ALL") {
+      const yr = parseInt(query.intakeYear, 10);
+      if (Number.isFinite(yr)) conditions.push(eq(leads.intakeYear, yr));
+    }
+    if (query.callOutcome && query.callOutcome !== "ALL") {
+      conditions.push(eq(leads.callOutcome, query.callOutcome.trim()));
+    }
+    if (query.preferredLanguage && query.preferredLanguage !== "ALL") {
+      conditions.push(
+        like(
+          leads.preferredLanguage,
+          `%${escapeLike(query.preferredLanguage.trim())}%`,
+        ),
+      );
+    }
     if (query.ownerId && query.ownerId !== "ALL") {
       if (ownerIds !== null && !ownerIds.includes(query.ownerId)) {
         return { items: [], total: 0, page, pageSize };
@@ -709,16 +801,22 @@ export class CrmService {
         like(leads.companyName, pattern),
         like(leads.email, pattern),
         like(leads.phone, pattern),
+        like(leads.altPhone, pattern),
         like(leads.city, pattern),
+        like(leads.state, pattern),
         like(leads.service, pattern),
+        like(leads.guardianName, pattern),
+        like(leads.preferredCollege, pattern),
+        like(leads.clientAccount, pattern),
       ];
       if (normEmail) {
         searchConds.push(like(leads.emailNorm, `%${escapeLike(normEmail)}%`));
       }
       if (normDigits && normDigits.length >= 4) {
-        searchConds.push(
-          like(leads.phoneDigits, `%${escapeLike(normDigits)}%`),
-        );
+        const digitPat = `%${escapeLike(normDigits)}%`;
+        searchConds.push(like(leads.phoneDigits, digitPat));
+        searchConds.push(like(leads.altPhoneDigits, digitPat));
+        searchConds.push(like(leads.guardianPhoneDigits, digitPat));
       }
       conditions.push(or(...searchConds)!);
     }
@@ -779,9 +877,30 @@ export class CrmService {
 
   async createLead(actor: CrmActor, data: any) {
     await assertOwnerInActorScope(actor, data.ownerId);
+    const verticalType = await getWorkspaceVerticalType(actor.workspaceId);
+
     const emailNorm = normalizeEmail(data.email);
     const phoneDigits = normalizePhoneDigits(data.phone);
-    await checkDuplicateLead(actor, emailNorm, phoneDigits);
+    const altPhoneDigits = normalizePhoneDigits(data.altPhone);
+    const guardianPhoneDigits = normalizePhoneDigits(data.guardianPhone);
+    const guardianEmailNorm = normalizeEmail(data.guardianEmail);
+
+    if (verticalType === "EDUCATION" && (!phoneDigits || phoneDigits.length < 5)) {
+      throw new AppError(
+        "Phone number is required for student enquiries (minimum 5 digits).",
+        400,
+        "VALIDATION_ERROR",
+      );
+    }
+    assertValidDob(data.dob);
+
+    await checkDuplicateLead(
+      actor,
+      emailNorm,
+      phoneDigits,
+      undefined,
+      altPhoneDigits,
+    );
 
     // Validate custom fields if defined
     const customFieldDefs = await crmPhase1BService.listCustomFields(
@@ -821,14 +940,46 @@ export class CrmService {
       id,
       workspaceId: actor.workspaceId,
       fullName: data.fullName,
-      companyName: data.companyName ?? null,
+      companyName:
+        verticalType === "EDUCATION" ? null : (data.companyName ?? null),
       email: data.email ?? null,
       emailNorm,
       phone: data.phone ?? null,
       phoneDigits,
+      altPhone: data.altPhone ?? null,
+      altPhoneDigits,
       city: data.city ?? null,
+      state: data.state ?? null,
+      dob: data.dob ?? null,
+      guardianName: data.guardianName ?? null,
+      guardianRelation: data.guardianRelation ?? null,
+      guardianPhone: data.guardianPhone ?? null,
+      guardianPhoneDigits,
+      guardianEmail: data.guardianEmail ?? null,
+      guardianEmailNorm,
+      guardianConsentStatus: data.guardianConsentStatus ?? "UNKNOWN",
+      lastQualification: data.lastQualification ?? null,
+      boardUniversity: data.boardUniversity ?? null,
+      passingYear: data.passingYear ?? null,
+      marksPercent: data.marksPercent ?? null,
       service: data.service ?? null,
+      courseLevel: data.courseLevel ?? null,
+      intakeYear: data.intakeYear ?? null,
+      preferredCollege: data.preferredCollege ?? null,
+      preferredCity: data.preferredCity ?? null,
       budget: toDecimalString(data.budget),
+      designation: data.designation ?? null,
+      industry: data.industry ?? null,
+      companySize: data.companySize ?? null,
+      requirement: data.requirement ?? null,
+      expectedValue: toDecimalString(data.expectedValue),
+      expectedCloseDate: data.expectedCloseDate ?? null,
+      clientAccount: data.clientAccount ?? null,
+      preferredLanguage: data.preferredLanguage ?? null,
+      callOutcome: data.callOutcome ?? null,
+      callbackAt: parseOptionalDateTime(data.callbackAt) ?? null,
+      callAttempts: data.callAttempts ?? 0,
+      nextFollowUpAt: parseOptionalDateTime(data.nextFollowUpAt) ?? null,
       source: data.source ?? "OTHER",
       status: data.status ?? "NEW",
       customFieldsJson:
@@ -883,21 +1034,44 @@ export class CrmService {
     if (data.ownerId !== undefined) {
       await assertOwnerInActorScope(actor, data.ownerId);
     }
+    const verticalType = await getWorkspaceVerticalType(actor.workspaceId);
 
     const nextEmailNorm =
       data.email !== undefined ? normalizeEmail(data.email) : undefined;
     const nextPhoneDigits =
       data.phone !== undefined ? normalizePhoneDigits(data.phone) : undefined;
+    const nextAltPhoneDigits =
+      data.altPhone !== undefined
+        ? normalizePhoneDigits(data.altPhone)
+        : undefined;
+
+    if (
+      verticalType === "EDUCATION" &&
+      data.phone !== undefined &&
+      (!nextPhoneDigits || nextPhoneDigits.length < 5)
+    ) {
+      throw new AppError(
+        "Phone number is required for student enquiries (minimum 5 digits).",
+        400,
+        "VALIDATION_ERROR",
+      );
+    }
+    if (data.dob !== undefined) assertValidDob(data.dob);
+
     const emailChanging =
       nextEmailNorm !== undefined && nextEmailNorm !== existing.emailNorm;
     const phoneChanging =
       nextPhoneDigits !== undefined && nextPhoneDigits !== existing.phoneDigits;
-    if (emailChanging || phoneChanging) {
+    const altPhoneChanging =
+      nextAltPhoneDigits !== undefined &&
+      nextAltPhoneDigits !== existing.altPhoneDigits;
+    if (emailChanging || phoneChanging || altPhoneChanging) {
       await checkDuplicateLead(
         actor,
         emailChanging ? nextEmailNorm : null,
         phoneChanging ? nextPhoneDigits : null,
         id,
+        altPhoneChanging ? nextAltPhoneDigits : null,
       );
     }
 
@@ -907,8 +1081,33 @@ export class CrmService {
       "companyName",
       "email",
       "phone",
+      "altPhone",
       "city",
+      "state",
+      "dob",
+      "guardianName",
+      "guardianRelation",
+      "guardianPhone",
+      "guardianEmail",
+      "guardianConsentStatus",
+      "lastQualification",
+      "boardUniversity",
+      "passingYear",
+      "marksPercent",
       "service",
+      "courseLevel",
+      "intakeYear",
+      "preferredCollege",
+      "preferredCity",
+      "designation",
+      "industry",
+      "companySize",
+      "requirement",
+      "expectedCloseDate",
+      "clientAccount",
+      "preferredLanguage",
+      "callOutcome",
+      "callAttempts",
       "source",
       "status",
       "consentStatus",
@@ -925,7 +1124,25 @@ export class CrmService {
     if (data.phone !== undefined) {
       patch.phoneDigits = normalizePhoneDigits(data.phone);
     }
+    if (data.altPhone !== undefined) {
+      patch.altPhoneDigits = normalizePhoneDigits(data.altPhone);
+    }
+    if (data.guardianPhone !== undefined) {
+      patch.guardianPhoneDigits = normalizePhoneDigits(data.guardianPhone);
+    }
+    if (data.guardianEmail !== undefined) {
+      patch.guardianEmailNorm = normalizeEmail(data.guardianEmail);
+    }
     if (data.budget !== undefined) patch.budget = toDecimalString(data.budget);
+    if (data.expectedValue !== undefined) {
+      patch.expectedValue = toDecimalString(data.expectedValue);
+    }
+    if (data.callbackAt !== undefined) {
+      patch.callbackAt = parseOptionalDateTime(data.callbackAt);
+    }
+    if (data.nextFollowUpAt !== undefined) {
+      patch.nextFollowUpAt = parseOptionalDateTime(data.nextFollowUpAt);
+    }
     if (data.customFields !== undefined) {
       const customFieldDefs = await crmPhase1BService.listCustomFields(
         actor.workspaceId,
@@ -1017,6 +1234,7 @@ export class CrmService {
         "LEAD_ALREADY_CONVERTED",
       );
     }
+    const verticalType = await getWorkspaceVerticalType(actor.workspaceId);
 
     const result = await db.transaction(async (tx) => {
       let companyId: string | null = null;
@@ -1030,7 +1248,7 @@ export class CrmService {
           tx,
         );
         companyId = comp!.id;
-      } else if (data.createCompany) {
+      } else if (data.createCompany && verticalType !== "EDUCATION") {
         companyId = uuidv4();
         const name = (
           data.companyName ||
@@ -1041,7 +1259,9 @@ export class CrmService {
           id: companyId,
           workspaceId: actor.workspaceId,
           name,
+          industry: lead.industry ?? null,
           city: lead.city ?? null,
+          state: lead.state ?? null,
           phone: lead.phone ?? null,
           email: lead.email ?? null,
           status: "PROSPECT",
@@ -1064,6 +1284,9 @@ export class CrmService {
           phone: lead.phone ?? null,
           phoneDigits: normalizePhoneDigits(lead.phone),
           city: lead.city ?? null,
+          state: lead.state ?? null,
+          contactType: verticalType === "EDUCATION" ? "STUDENT" : "GENERAL",
+          jobTitle: lead.designation ?? null,
           consentStatus: lead.consentStatus ?? "UNKNOWN",
           dndCall: Boolean(lead.dndCall),
           dndWhatsapp: Boolean(lead.dndWhatsapp),
@@ -1128,7 +1351,9 @@ export class CrmService {
             .filter(Boolean)
             .join(" — ");
         const value =
-          toDecimalString(data.dealValue ?? lead.budget ?? 0) ?? "0.00";
+          toDecimalString(
+            data.dealValue ?? lead.expectedValue ?? lead.budget ?? 0,
+          ) ?? "0.00";
 
         await tx.insert(deals).values({
           id: dealId,
@@ -1140,7 +1365,8 @@ export class CrmService {
           service: data.dealService ?? lead.service ?? null,
           value,
           currency: data.dealCurrency || "INR",
-          expectedCloseDate: data.expectedCloseDate ?? null,
+          expectedCloseDate:
+            data.expectedCloseDate ?? lead.expectedCloseDate ?? null,
           status: deriveStatusForStage(stage),
           position: Number(maxPos ?? -1) + 1,
           ownerId: lead.ownerId ?? actor.id,
@@ -1235,8 +1461,12 @@ export class CrmService {
         or(
           like(companies.name, pattern),
           like(companies.industry, pattern),
+          like(companies.institutionType, pattern),
           like(companies.gstNumber, pattern),
           like(companies.city, pattern),
+          like(companies.state, pattern),
+          like(companies.coursesOffered, pattern),
+          like(companies.contactPerson, pattern),
           like(companies.email, pattern),
           like(companies.phone, pattern),
         )!,
@@ -1355,8 +1585,12 @@ export class CrmService {
       workspaceId: actor.workspaceId,
       name: data.name,
       industry: data.industry ?? null,
+      institutionType: data.institutionType ?? null,
       gstNumber: data.gstNumber ?? null,
       city: data.city ?? null,
+      state: data.state ?? null,
+      coursesOffered: data.coursesOffered ?? null,
+      contactPerson: data.contactPerson ?? null,
       website: data.website ?? null,
       phone: data.phone ?? null,
       email: data.email ?? null,
@@ -1389,8 +1623,12 @@ export class CrmService {
     for (const key of [
       "name",
       "industry",
+      "institutionType",
       "gstNumber",
       "city",
+      "state",
+      "coursesOffered",
+      "contactPerson",
       "website",
       "phone",
       "email",
@@ -1488,6 +1726,7 @@ export class CrmService {
     query: {
       search?: string;
       companyId?: string;
+      contactType?: string;
       ownerId?: string;
       page?: unknown;
       pageSize?: unknown;
@@ -1506,6 +1745,9 @@ export class CrmService {
     if (query.companyId && query.companyId !== "ALL") {
       conditions.push(eq(contacts.companyId, query.companyId));
     }
+    if (query.contactType && query.contactType !== "ALL") {
+      conditions.push(eq(contacts.contactType, query.contactType as any));
+    }
     if (query.ownerId && query.ownerId !== "ALL") {
       if (ownerIds !== null && !ownerIds.includes(query.ownerId)) {
         return { items: [], total: 0, page, pageSize };
@@ -1523,6 +1765,8 @@ export class CrmService {
         like(contacts.email, pattern),
         like(contacts.phone, pattern),
         like(contacts.city, pattern),
+        like(contacts.state, pattern),
+        like(contacts.relation, pattern),
         like(contacts.jobTitle, pattern),
       ];
       if (normEmail) {
@@ -1616,6 +1860,9 @@ export class CrmService {
       phone: data.phone ?? null,
       phoneDigits: normalizePhoneDigits(data.phone),
       city: data.city ?? null,
+      state: data.state ?? null,
+      contactType: data.contactType ?? "GENERAL",
+      relation: data.relation ?? null,
       jobTitle: data.jobTitle ?? null,
       isPrimary: Boolean(data.isPrimary),
       isClientVisible: Boolean(data.isClientVisible),
@@ -1660,6 +1907,9 @@ export class CrmService {
       "email",
       "phone",
       "city",
+      "state",
+      "contactType",
+      "relation",
       "jobTitle",
       "isPrimary",
       "isClientVisible",
