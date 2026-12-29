@@ -72,6 +72,8 @@ export function CompanyFormDialog({
   const [form, setForm] = useState({
     name: "",
     industry: "",
+    gstNumber: "",
+    city: "",
     website: "",
     phone: "",
     email: "",
@@ -87,6 +89,8 @@ export function CompanyFormDialog({
       setForm({
         name: company.name,
         industry: company.industry || "",
+        gstNumber: company.gstNumber || "",
+        city: company.city || "",
         website: company.website || "",
         phone: company.phone || "",
         email: company.email || "",
@@ -98,6 +102,8 @@ export function CompanyFormDialog({
       setForm({
         name: "",
         industry: "",
+        gstNumber: "",
+        city: "",
         website: "",
         phone: "",
         email: "",
@@ -119,6 +125,8 @@ export function CompanyFormDialog({
       const payload = {
         name: form.name.trim(),
         industry: form.industry.trim() || null,
+        gstNumber: form.gstNumber.trim() || null,
+        city: form.city.trim() || null,
         website: form.website.trim() || null,
         phone: form.phone.trim() || null,
         email: form.email.trim() || null,
@@ -169,6 +177,26 @@ export function CompanyFormDialog({
                   value={form.industry}
                   onChange={(e) => setForm({ ...form, industry: e.target.value })}
                   placeholder="e.g. E-commerce"
+                />
+              </div>
+              <div>
+                <Label className="mb-1.5 block text-xs">GST Number</Label>
+                <Input
+                  value={form.gstNumber}
+                  onChange={(e) =>
+                    setForm({ ...form, gstNumber: e.target.value.toUpperCase() })
+                  }
+                  placeholder="e.g. 27AAPFU0939F1ZV"
+                  maxLength={32}
+                />
+              </div>
+              <div>
+                <Label className="mb-1.5 block text-xs">City</Label>
+                <Input
+                  value={form.city}
+                  onChange={(e) => setForm({ ...form, city: e.target.value })}
+                  placeholder="e.g. Mumbai"
+                  maxLength={120}
                 />
               </div>
               <div>
@@ -382,7 +410,7 @@ export default function CompaniesPage() {
             <SearchInput
               value={search}
               onChange={setSearch}
-              placeholder="Name, industry, email or phone..."
+              placeholder="Name, industry, GST, city, email or phone..."
               ariaLabel="Search companies"
             />
           </FilterField>
@@ -555,6 +583,13 @@ export default function CompaniesPage() {
                           {company.industry && (
                             <div className="text-xs text-muted-foreground">
                               {company.industry}
+                            </div>
+                          )}
+                          {(company.city || company.gstNumber) && (
+                            <div className="text-xs text-muted-foreground">
+                              {[company.city, company.gstNumber && `GST: ${company.gstNumber}`]
+                                .filter(Boolean)
+                                .join(" · ")}
                             </div>
                           )}
                         </TableCell>

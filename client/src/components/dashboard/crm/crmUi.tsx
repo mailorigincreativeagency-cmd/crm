@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import type {
   CompanyStatus,
+  DealStatus,
   LeadSource,
   LeadStatus,
 } from "@/services/crm.service";
@@ -41,6 +42,49 @@ export const COMPANY_STATUS_OPTIONS: Array<{
   { value: "ACTIVE", label: "Active" },
   { value: "INACTIVE", label: "Inactive" },
 ];
+
+export const DEAL_STATUS_OPTIONS: Array<{
+  value: DealStatus;
+  label: string;
+}> = [
+  { value: "OPEN", label: "Open" },
+  { value: "WON", label: "Won" },
+  { value: "LOST", label: "Lost" },
+];
+
+const DEAL_STATUS_STYLES: Record<DealStatus, string> = {
+  OPEN: "bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800",
+  WON: "bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800",
+  LOST: "bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800",
+};
+
+export function DealStatusBadge({ status }: { status: DealStatus }) {
+  const label =
+    DEAL_STATUS_OPTIONS.find((o) => o.value === status)?.label || status;
+  return (
+    <Badge variant="outline" className={DEAL_STATUS_STYLES[status] || ""}>
+      {label}
+    </Badge>
+  );
+}
+
+export function formatMoney(
+  value?: string | number | null,
+  currency = "INR",
+): string {
+  if (value === undefined || value === null || value === "") return "—";
+  const num = Number(value);
+  if (!Number.isFinite(num)) return "—";
+  try {
+    return new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: currency || "INR",
+      maximumFractionDigits: 0,
+    }).format(num);
+  } catch {
+    return `${currency || "INR"} ${num.toLocaleString("en-IN")}`;
+  }
+}
 
 const LEAD_STATUS_STYLES: Record<LeadStatus, string> = {
   NEW: "bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800",

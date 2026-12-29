@@ -27,6 +27,7 @@ const ALL_PERMISSIONS = [
   "crm_leads",
   "crm_companies",
   "crm_contacts",
+  "crm_deals",
 
   // Admin (restricted)
   "user_management",
@@ -57,6 +58,7 @@ const ROLE_DEFINITIONS: Array<{
       "crm_leads",
       "crm_companies",
       "crm_contacts",
+      "crm_deals",
     ],
   },
   {

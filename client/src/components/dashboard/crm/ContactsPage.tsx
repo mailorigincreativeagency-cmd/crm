@@ -79,6 +79,7 @@ export function ContactFormDialog({
     companyId: "",
     email: "",
     phone: "",
+    city: "",
     jobTitle: "",
     isPrimary: false,
     isClientVisible: false,
@@ -95,6 +96,7 @@ export function ContactFormDialog({
         companyId: contact.companyId || "",
         email: contact.email || "",
         phone: contact.phone || "",
+        city: contact.city || "",
         jobTitle: contact.jobTitle || "",
         isPrimary: contact.isPrimary,
         isClientVisible: contact.isClientVisible,
@@ -107,6 +109,7 @@ export function ContactFormDialog({
         companyId: defaultCompanyId || "",
         email: "",
         phone: "",
+        city: "",
         jobTitle: "",
         isPrimary: false,
         isClientVisible: false,
@@ -129,6 +132,7 @@ export function ContactFormDialog({
         companyId: form.companyId || null,
         email: form.email.trim() || null,
         phone: form.phone.trim() || null,
+        city: form.city.trim() || null,
         jobTitle: form.jobTitle.trim() || null,
         isPrimary: form.isPrimary,
         isClientVisible: form.isClientVisible,
@@ -194,6 +198,15 @@ export function ContactFormDialog({
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   placeholder="+91 98..."
+                />
+              </div>
+              <div>
+                <Label className="mb-1.5 block text-xs">City</Label>
+                <Input
+                  value={form.city}
+                  onChange={(e) => setForm({ ...form, city: e.target.value })}
+                  placeholder="e.g. Bengaluru"
+                  maxLength={120}
                 />
               </div>
               <div>
@@ -406,7 +419,7 @@ export default function ContactsPage() {
             <SearchInput
               value={search}
               onChange={setSearch}
-              placeholder="Name, email, phone or job title..."
+              placeholder="Name, email, phone, city or job title..."
               ariaLabel="Search contacts"
             />
           </FilterField>
@@ -594,6 +607,11 @@ export default function ContactsPage() {
                             {contact.jobTitle && (
                               <div className="text-xs text-muted-foreground">
                                 {contact.jobTitle}
+                              </div>
+                            )}
+                            {contact.city && (
+                              <div className="text-xs text-muted-foreground">
+                                {contact.city}
                               </div>
                             )}
                           </TableCell>

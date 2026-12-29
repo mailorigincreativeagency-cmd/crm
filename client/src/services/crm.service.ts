@@ -15,8 +15,9 @@ export type LeadStatus =
   | "CONVERTED";
 
 export type CompanyStatus = "PROSPECT" | "ACTIVE" | "INACTIVE";
+export type DealStatus = "OPEN" | "WON" | "LOST";
 
-export type CrmActivityEntityType = "LEAD" | "COMPANY" | "CONTACT";
+export type CrmActivityEntityType = "LEAD" | "COMPANY" | "CONTACT" | "DEAL";
 export type CrmActivityType =
   | "NOTE"
   | "CALL"
@@ -37,6 +38,14 @@ export interface CrmCompanyRef {
   name: string;
 }
 
+export interface CrmContactRef {
+  id: string;
+  firstName: string;
+  lastName: string | null;
+  email?: string | null;
+  phone?: string | null;
+}
+
 export interface Lead {
   id: string;
   workspaceId: string;
@@ -44,14 +53,42 @@ export interface Lead {
   companyName: string | null;
   email: string | null;
   phone: string | null;
+  city: string | null;
+  service: string | null;
+  budget: string | number | null;
   source: LeadSource;
   status: LeadStatus;
   notes: string | null;
   ownerId: string | null;
   owner: CrmUserRef | null;
   createdBy?: CrmUserRef | null;
+  convertedCompanyId?: string | null;
+  convertedContactId?: string | null;
+  convertedDealId?: string | null;
+  convertedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ConvertLeadPayload {
+  createCompany?: boolean;
+  existingCompanyId?: string | null;
+  companyName?: string | null;
+  createContact?: boolean;
+  createDeal?: boolean;
+  dealTitle?: string | null;
+  dealValue?: number | null;
+  dealCurrency?: string;
+  dealService?: string | null;
+  stageId?: string | null;
+  expectedCloseDate?: string | null;
+}
+
+export interface ConvertLeadResult {
+  lead: Lead;
+  companyId: string | null;
+  contactId: string | null;
+  dealId: string | null;
 }
 
 export interface Contact {
@@ -63,6 +100,7 @@ export interface Contact {
   lastName: string | null;
   email: string | null;
   phone: string | null;
+  city: string | null;
   jobTitle: string | null;
   isPrimary: boolean;
   isClientVisible: boolean;
@@ -78,6 +116,8 @@ export interface Company {
   workspaceId: string;
   name: string;
   industry: string | null;
+  gstNumber: string | null;
+  city: string | null;
   website: string | null;
   phone: string | null;
   email: string | null;
@@ -91,6 +131,55 @@ export interface Company {
   contacts?: Contact[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PipelineStage {
+  id: string;
+  workspaceId: string;
+  name: string;
+  position: number;
+  color: string | null;
+  isWon: boolean;
+  isLost: boolean;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface Deal {
+  id: string;
+  workspaceId: string;
+  companyId: string | null;
+  primaryContactId: string | null;
+  stageId: string;
+  title: string;
+  service: string | null;
+  value: string | number;
+  currency: string;
+  expectedCloseDate: string | null;
+  status: DealStatus;
+  lostReason: string | null;
+  position: number;
+  ownerId: string | null;
+  owner: CrmUserRef | null;
+  createdBy?: CrmUserRef | null;
+  company?: CrmCompanyRef | null;
+  primaryContact?: CrmContactRef | null;
+  stage?: PipelineStage;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FollowUpTask {
+  id: string;
+  title: string;
+  description: string | null;
+  status: string;
+  priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+  dueDate: string | null;
+  assigneeId: string | null;
+  assignee: CrmUserRef | null;
+  createdAt?: string;
 }
 
 export interface CrmActivity {
@@ -163,6 +252,16 @@ export const crmService = {
     const res = await apiClient.put(`/crm/leads/${encodeURIComponent(id)}`, payload);
     return res.data.data;
   },
+  async convertLead(
+    id: string,
+    payload: ConvertLeadPayload,
+  ): Promise<ConvertLeadResult> {
+    const res = await apiClient.post(
+      `/crm/leads/${encodeURIComponent(id)}/convert`,
+      payload,
+    );
+    return res.data.data;
+  },
   async deleteLead(id: string): Promise<void> {
     await apiClient.delete(`/crm/leads/${encodeURIComponent(id)}`);
   },
@@ -229,6 +328,136 @@ export const crmService = {
   },
   async deleteContact(id: string): Promise<void> {
     await apiClient.delete(`/crm/contacts/${encodeURIComponent(id)}`);
+  },
+
+  // Pipeline Stages
+  async listPipelineStages(): Promise<PipelineStage[]> {
+    const res = await apiClient.get("/crm/pipeline-stages");
+    return res.data?.data ?? [];
+  },
+  async createPipelineStage(payload: {
+    name: string;
+    color?: string | null;
+    isWon?: boolean;
+    isLost?: boolean;
+    isActive?: boolean;
+    position?: number;
+  }): Promise<PipelineStage> {
+    const res = await apiClient.post("/crm/pipeline-stages", payload);
+    return res.data.data;
+  },
+  async updatePipelineStage(
+    id: string,
+    payload: Partial<{
+      name: string;
+      color: string | null;
+      isWon: boolean;
+      isLost: boolean;
+      isActive: boolean;
+      position: number;
+    }>,
+  ): Promise<PipelineStage> {
+    const res = await apiClient.put(
+      `/crm/pipeline-stages/${encodeURIComponent(id)}`,
+      payload,
+    );
+    return res.data.data;
+  },
+  async reorderPipelineStages(stageIds: string[]): Promise<PipelineStage[]> {
+    const res = await apiClient.patch("/crm/pipeline-stages/reorder", {
+      stageIds,
+    });
+    return res.data?.data ?? [];
+  },
+  async deletePipelineStage(id: string): Promise<void> {
+    await apiClient.delete(`/crm/pipeline-stages/${encodeURIComponent(id)}`);
+  },
+
+  // Deals
+  async listDeals(params?: {
+    search?: string;
+    stageId?: string;
+    status?: string;
+    companyId?: string;
+    ownerId?: string;
+  }): Promise<Deal[]> {
+    const res = await apiClient.get("/crm/deals", { params });
+    return res.data?.data ?? [];
+  },
+  async getDeal(id: string): Promise<Deal> {
+    const res = await apiClient.get(`/crm/deals/${encodeURIComponent(id)}`);
+    return res.data.data;
+  },
+  async createDeal(payload: {
+    title: string;
+    service?: string | null;
+    companyId?: string | null;
+    primaryContactId?: string | null;
+    stageId: string;
+    value?: number;
+    currency?: string;
+    expectedCloseDate?: string | null;
+    status?: DealStatus;
+    lostReason?: string | null;
+    ownerId?: string | null;
+  }): Promise<Deal> {
+    const res = await apiClient.post("/crm/deals", payload);
+    return res.data.data;
+  },
+  async updateDeal(
+    id: string,
+    payload: Partial<{
+      title: string;
+      service: string | null;
+      companyId: string | null;
+      primaryContactId: string | null;
+      stageId: string;
+      value: number;
+      currency: string;
+      expectedCloseDate: string | null;
+      status: DealStatus;
+      lostReason: string | null;
+      ownerId: string | null;
+    }>,
+  ): Promise<Deal> {
+    const res = await apiClient.put(`/crm/deals/${encodeURIComponent(id)}`, payload);
+    return res.data.data;
+  },
+  async moveDeal(
+    id: string,
+    payload: { stageId: string; position: number; lostReason?: string | null },
+  ): Promise<Deal> {
+    const res = await apiClient.patch(
+      `/crm/deals/${encodeURIComponent(id)}/move`,
+      payload,
+    );
+    return res.data.data;
+  },
+  async deleteDeal(id: string): Promise<void> {
+    await apiClient.delete(`/crm/deals/${encodeURIComponent(id)}`);
+  },
+
+  // Follow-ups (reusing tasks)
+  async listFollowUps(
+    entityType: CrmActivityEntityType,
+    entityId: string,
+  ): Promise<FollowUpTask[]> {
+    const res = await apiClient.get("/crm/follow-ups", {
+      params: { entityType, entityId },
+    });
+    return res.data?.data ?? [];
+  },
+  async createFollowUp(payload: {
+    entityType: CrmActivityEntityType;
+    entityId: string;
+    title: string;
+    description?: string | null;
+    dueDate?: string | null;
+    priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+    assigneeId?: string | null;
+  }): Promise<FollowUpTask> {
+    const res = await apiClient.post("/crm/follow-ups", payload);
+    return res.data.data;
   },
 
   // Activities / Notes

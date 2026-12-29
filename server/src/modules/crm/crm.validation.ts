@@ -18,10 +18,13 @@ export const LEAD_STATUSES = [
 
 export const COMPANY_STATUSES = ["PROSPECT", "ACTIVE", "INACTIVE"] as const;
 
+export const DEAL_STATUSES = ["OPEN", "WON", "LOST"] as const;
+
 export const CRM_ACTIVITY_ENTITY_TYPES = [
   "LEAD",
   "COMPANY",
   "CONTACT",
+  "DEAL",
 ] as const;
 
 export const CRM_ACTIVITY_TYPES = [
@@ -70,11 +73,36 @@ const optionalNullableUuid = z.preprocess(
   z.string().min(1).max(36).nullable().optional(),
 );
 
+const optionalNullableMoney = z.preprocess((val) => {
+  if (val === undefined) return undefined;
+  if (val === null || val === "") return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : val;
+}, z.number().min(0, "Amount must be 0 or greater").max(999999999999.99).nullable().optional());
+
+const optionalNullableDate = z.preprocess(
+  emptyToNull,
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD")
+    .nullable()
+    .optional(),
+);
+
+const currencySchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{3}$/, "Currency must be a 3-letter ISO code");
+
 export const createLeadSchema = z.object({
   fullName: z.string().trim().min(1, "Full name is required").max(150),
   companyName: optionalNullableString(200),
   email: optionalNullableEmail,
   phone: optionalNullableString(40),
+  city: optionalNullableString(120),
+  service: optionalNullableString(150),
+  budget: optionalNullableMoney,
   source: z.enum(LEAD_SOURCES).default("OTHER"),
   status: z.enum(LEAD_STATUSES).default("NEW"),
   notes: optionalNullableString(10000),
@@ -87,6 +115,9 @@ export const updateLeadSchema = z
     companyName: optionalNullableString(200),
     email: optionalNullableEmail,
     phone: optionalNullableString(40),
+    city: optionalNullableString(120),
+    service: optionalNullableString(150),
+    budget: optionalNullableMoney,
     source: z.enum(LEAD_SOURCES).optional(),
     status: z.enum(LEAD_STATUSES).optional(),
     notes: optionalNullableString(10000),
@@ -94,9 +125,25 @@ export const updateLeadSchema = z
   })
   .refine((v) => Object.keys(v).length > 0, "No fields provided to update");
 
+export const convertLeadSchema = z.object({
+  createCompany: z.boolean().default(true),
+  existingCompanyId: optionalNullableUuid,
+  companyName: optionalNullableString(200),
+  createContact: z.boolean().default(true),
+  createDeal: z.boolean().default(true),
+  dealTitle: optionalNullableString(255),
+  dealValue: optionalNullableMoney,
+  dealCurrency: currencySchema.default("INR"),
+  dealService: optionalNullableString(150),
+  stageId: optionalNullableUuid,
+  expectedCloseDate: optionalNullableDate,
+});
+
 export const createCompanySchema = z.object({
   name: z.string().trim().min(1, "Company name is required").max(200),
   industry: optionalNullableString(120),
+  gstNumber: optionalNullableString(32),
+  city: optionalNullableString(120),
   website: optionalNullableUrl,
   phone: optionalNullableString(40),
   email: optionalNullableEmail,
@@ -109,6 +156,8 @@ export const updateCompanySchema = z
   .object({
     name: z.string().trim().min(1).max(200).optional(),
     industry: optionalNullableString(120),
+    gstNumber: optionalNullableString(32),
+    city: optionalNullableString(120),
     website: optionalNullableUrl,
     phone: optionalNullableString(40),
     email: optionalNullableEmail,
@@ -124,6 +173,7 @@ export const createContactSchema = z.object({
   lastName: optionalNullableString(100),
   email: optionalNullableEmail,
   phone: optionalNullableString(40),
+  city: optionalNullableString(120),
   jobTitle: optionalNullableString(120),
   isPrimary: z.boolean().default(false),
   isClientVisible: z.boolean().default(false),
@@ -137,12 +187,93 @@ export const updateContactSchema = z
     lastName: optionalNullableString(100),
     email: optionalNullableEmail,
     phone: optionalNullableString(40),
+    city: optionalNullableString(120),
     jobTitle: optionalNullableString(120),
     isPrimary: z.boolean().optional(),
     isClientVisible: z.boolean().optional(),
     ownerId: optionalNullableUuid,
   })
   .refine((v) => Object.keys(v).length > 0, "No fields provided to update");
+
+export const createPipelineStageSchema = z.object({
+  name: z.string().trim().min(1, "Stage name is required").max(100),
+  color: optionalNullableString(20),
+  isWon: z.boolean().default(false),
+  isLost: z.boolean().default(false),
+  isActive: z.boolean().default(true),
+  position: z.number().int().min(0).max(1000).optional(),
+});
+
+export const updatePipelineStageSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100).optional(),
+    color: optionalNullableString(20),
+    isWon: z.boolean().optional(),
+    isLost: z.boolean().optional(),
+    isActive: z.boolean().optional(),
+    position: z.number().int().min(0).max(1000).optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, "No fields provided to update");
+
+export const reorderPipelineStagesSchema = z.object({
+  stageIds: z.array(z.string().min(1).max(36)).min(1),
+});
+
+export const createDealSchema = z.object({
+  title: z.string().trim().min(1, "Deal title is required").max(255),
+  service: optionalNullableString(150),
+  companyId: optionalNullableUuid,
+  primaryContactId: optionalNullableUuid,
+  stageId: z.string().trim().min(1, "Stage is required").max(36),
+  value: z.preprocess((val) => {
+    if (val === undefined || val === null || val === "") return 0;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : val;
+  }, z.number().min(0).max(999999999999.99)),
+  currency: currencySchema.default("INR"),
+  expectedCloseDate: optionalNullableDate,
+  status: z.enum(DEAL_STATUSES).optional(),
+  lostReason: optionalNullableString(2000),
+  ownerId: optionalNullableUuid,
+});
+
+export const updateDealSchema = z
+  .object({
+    title: z.string().trim().min(1).max(255).optional(),
+    service: optionalNullableString(150),
+    companyId: optionalNullableUuid,
+    primaryContactId: optionalNullableUuid,
+    stageId: z.string().trim().min(1).max(36).optional(),
+    value: z
+      .preprocess((val) => {
+        if (val === undefined) return undefined;
+        const n = Number(val);
+        return Number.isFinite(n) ? n : val;
+      }, z.number().min(0).max(999999999999.99))
+      .optional(),
+    currency: currencySchema.optional(),
+    expectedCloseDate: optionalNullableDate,
+    status: z.enum(DEAL_STATUSES).optional(),
+    lostReason: optionalNullableString(2000),
+    ownerId: optionalNullableUuid,
+  })
+  .refine((v) => Object.keys(v).length > 0, "No fields provided to update");
+
+export const moveDealSchema = z.object({
+  stageId: z.string().trim().min(1).max(36),
+  position: z.number().int().min(0).max(100000).default(0),
+  lostReason: optionalNullableString(2000),
+});
+
+export const createFollowUpSchema = z.object({
+  entityType: z.enum(CRM_ACTIVITY_ENTITY_TYPES),
+  entityId: z.string().trim().min(1).max(36),
+  title: z.string().trim().min(1, "Follow-up title is required").max(500),
+  description: optionalNullableString(5000),
+  dueDate: z.string().trim().min(1).optional().nullable(),
+  priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).default("MEDIUM"),
+  assigneeId: optionalNullableUuid,
+});
 
 export const createCrmActivitySchema = z.object({
   entityType: z.enum(CRM_ACTIVITY_ENTITY_TYPES),

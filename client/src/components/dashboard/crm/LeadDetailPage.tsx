@@ -2,35 +2,60 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
+  ArrowRightLeft,
   Building2,
+  Loader2,
   Mail,
   Pencil,
   Phone,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import {
   ErrorState,
   LoadingState,
   PageHeader,
   SurfaceCard,
+  responsiveDialogClass,
 } from "../shared";
 import {
   crmService,
   getApiErrorMessage,
+  type Company,
   type CrmUserRef,
   type Lead,
+  type PipelineStage,
 } from "@/services/crm.service";
 import {
   ConfirmDeleteDialog,
   LeadSourceBadge,
   LeadStatusBadge,
   formatDateTime,
+  formatMoney,
 } from "./crmUi";
 import { LeadFormDialog } from "./LeadsPage";
 import { CrmActivitiesTimeline } from "./CrmActivitiesTimeline";
+import { CrmFollowUpsPanel } from "./CrmFollowUpsPanel";
 
 export default function LeadDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -38,6 +63,8 @@ export default function LeadDetailPage() {
 
   const [lead, setLead] = useState<Lead | null>(null);
   const [owners, setOwners] = useState<CrmUserRef[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [stages, setStages] = useState<PipelineStage[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,17 +72,41 @@ export default function LeadDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
+  // Convert Lead dialog state
+  const [convertOpen, setConvertOpen] = useState(false);
+  const [converting, setConverting] = useState(false);
+  const [convertForm, setConvertForm] = useState({
+    createCompany: true,
+    existingCompanyId: "",
+    companyName: "",
+    createContact: true,
+    createDeal: true,
+    dealTitle: "",
+    dealService: "",
+    dealValue: "",
+    dealCurrency: "INR",
+    stageId: "",
+    expectedCloseDate: "",
+  });
+
   const load = useCallback(async () => {
     if (!id) return;
     setLoading(true);
     setError(null);
     try {
-      const [data, ownerList] = await Promise.all([
+      const [data, ownerList, compList, stageList] = await Promise.all([
         crmService.getLead(id),
         crmService.listOwners().catch(() => [] as CrmUserRef[]),
+        crmService
+          .listCompanies({ pageSize: 100 })
+          .then((r) => r.items)
+          .catch(() => [] as Company[]),
+        crmService.listPipelineStages().catch(() => [] as PipelineStage[]),
       ]);
       setLead(data);
       setOwners(ownerList);
+      setCompanies(compList);
+      setStages(stageList);
     } catch (err) {
       setError(getApiErrorMessage(err, "Lead not found."));
     } finally {
@@ -66,6 +117,59 @@ export default function LeadDetailPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const openConvert = () => {
+    if (!lead) return;
+    setConvertForm({
+      createCompany: true,
+      existingCompanyId: "",
+      companyName: lead.companyName || `${lead.fullName}`,
+      createContact: true,
+      createDeal: stages.length > 0,
+      dealTitle: lead.service
+        ? `${lead.companyName || lead.fullName} — ${lead.service}`
+        : `${lead.companyName || lead.fullName} Deal`,
+      dealService: lead.service || "",
+      dealValue:
+        lead.budget !== null && lead.budget !== undefined ? String(lead.budget) : "",
+      dealCurrency: "INR",
+      stageId: stages[0]?.id || "",
+      expectedCloseDate: "",
+    });
+    setConvertOpen(true);
+  };
+
+  const handleConvert = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lead) return;
+    setConverting(true);
+    try {
+      const val = convertForm.dealValue.trim()
+        ? Number(convertForm.dealValue)
+        : null;
+      const result = await crmService.convertLead(lead.id, {
+        createCompany: convertForm.createCompany,
+        existingCompanyId: convertForm.existingCompanyId || null,
+        companyName: convertForm.companyName.trim() || null,
+        createContact: convertForm.createContact,
+        createDeal: convertForm.createDeal,
+        dealTitle: convertForm.dealTitle.trim() || null,
+        dealService: convertForm.dealService.trim() || null,
+        dealValue: val !== null && Number.isFinite(val) ? val : null,
+        dealCurrency: (convertForm.dealCurrency || "INR").toUpperCase(),
+        stageId: convertForm.stageId || null,
+        expectedCloseDate: convertForm.expectedCloseDate || null,
+      });
+      toast.success("Lead converted.");
+      setConvertOpen(false);
+      setLead(result.lead);
+      await load();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to convert lead."));
+    } finally {
+      setConverting(false);
+    }
+  };
 
   const handleDelete = async () => {
     if (!lead) return;
@@ -101,6 +205,8 @@ export default function LeadDetailPage() {
     );
   }
 
+  const isConverted = lead.status === "CONVERTED" || Boolean(lead.convertedAt);
+
   return (
     <div className="mx-auto w-full min-w-0 space-y-4 pb-8">
       <Link
@@ -117,6 +223,15 @@ export default function LeadDetailPage() {
         description={lead.companyName || "Individual prospect"}
         actions={
           <>
+            {!isConverted && (
+              <Button
+                onClick={openConvert}
+                className="min-h-[44px] flex-1 cursor-pointer gap-1.5 sm:min-h-[38px] sm:flex-none"
+              >
+                <ArrowRightLeft className="h-4 w-4" />
+                Convert
+              </Button>
+            )}
             <Button
               variant="outline"
               onClick={() => setEditOpen(true)}
@@ -137,71 +252,353 @@ export default function LeadDetailPage() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <SurfaceCard className="space-y-4 p-4 sm:p-6">
-          <h2 className="text-base font-semibold text-foreground">Details</h2>
-          <dl className="space-y-3 text-sm">
-            <div>
-              <dt className="text-xs text-muted-foreground">Company</dt>
-              <dd className="mt-0.5 flex items-center gap-1.5">
-                <Building2 className="h-4 w-4 text-muted-foreground" />
-                <span>{lead.companyName || "—"}</span>
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Email</dt>
-              <dd className="mt-0.5 flex items-center gap-1.5 break-all">
-                <Mail className="h-4 w-4 shrink-0 text-muted-foreground" />
-                <span>{lead.email || "—"}</span>
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Phone</dt>
-              <dd className="mt-0.5 flex items-center gap-1.5">
-                <Phone className="h-4 w-4 text-muted-foreground" />
-                <span>{lead.phone || "—"}</span>
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Source</dt>
-              <dd className="mt-1">
-                <LeadSourceBadge source={lead.source} />
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Owner</dt>
-              <dd className="mt-1">
-                {lead.owner ? (
-                  <div className="flex items-center gap-2">
-                    <UserAvatar
-                      name={lead.owner.name}
-                      avatar={lead.owner.avatar}
-                      size="xs"
-                    />
-                    <span>{lead.owner.name}</span>
-                  </div>
-                ) : (
-                  <span className="text-muted-foreground">Unassigned</span>
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Summary Notes</dt>
-              <dd className="mt-0.5 whitespace-pre-wrap break-words text-foreground/85">
-                {lead.notes || "—"}
-              </dd>
-            </div>
-            <div className="border-t border-border pt-3 text-xs text-muted-foreground">
-              <div>Created: {formatDateTime(lead.createdAt)}</div>
-              <div>Updated: {formatDateTime(lead.updatedAt)}</div>
-            </div>
-          </dl>
+      {isConverted && (
+        <SurfaceCard className="flex flex-wrap items-center gap-3 border-purple-200 bg-purple-50/60 p-3.5 text-sm dark:border-purple-900/60 dark:bg-purple-950/30">
+          <span className="font-medium text-purple-900 dark:text-purple-200">
+            Converted {lead.convertedAt ? `on ${formatDateTime(lead.convertedAt)}` : ""}
+          </span>
+          {lead.convertedCompanyId && (
+            <Link
+              to={`/dashboard/companies/${lead.convertedCompanyId}`}
+              className="text-primary underline-offset-4 hover:underline"
+            >
+              View Company
+            </Link>
+          )}
+          {lead.convertedContactId && (
+            <Link
+              to={`/dashboard/contacts/${lead.convertedContactId}`}
+              className="text-primary underline-offset-4 hover:underline"
+            >
+              View Contact
+            </Link>
+          )}
+          {lead.convertedDealId && (
+            <Link
+              to={`/dashboard/deals/${lead.convertedDealId}`}
+              className="text-primary underline-offset-4 hover:underline"
+            >
+              View Deal
+            </Link>
+          )}
         </SurfaceCard>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="space-y-4">
+          <SurfaceCard className="space-y-4 p-4 sm:p-6">
+            <h2 className="text-base font-semibold text-foreground">Details</h2>
+            <dl className="space-y-3 text-sm">
+              <div>
+                <dt className="text-xs text-muted-foreground">Company</dt>
+                <dd className="mt-0.5 flex items-center gap-1.5">
+                  <Building2 className="h-4 w-4 text-muted-foreground" />
+                  <span>{lead.companyName || "—"}</span>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Email</dt>
+                <dd className="mt-0.5 flex items-center gap-1.5 break-all">
+                  <Mail className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span>{lead.email || "—"}</span>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Phone</dt>
+                <dd className="mt-0.5 flex items-center gap-1.5">
+                  <Phone className="h-4 w-4 text-muted-foreground" />
+                  <span>{lead.phone || "—"}</span>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">City</dt>
+                <dd className="mt-0.5">{lead.city || "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Service</dt>
+                <dd className="mt-1">
+                  {lead.service ? (
+                    <Badge variant="secondary">{lead.service}</Badge>
+                  ) : (
+                    <span>—</span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">
+                  Estimated Budget (internal only)
+                </dt>
+                <dd className="mt-0.5 font-medium tabular-nums">
+                  {lead.budget !== null &&
+                  lead.budget !== undefined &&
+                  lead.budget !== ""
+                    ? formatMoney(lead.budget, "INR")
+                    : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Source</dt>
+                <dd className="mt-1">
+                  <LeadSourceBadge source={lead.source} />
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Owner</dt>
+                <dd className="mt-1">
+                  {lead.owner ? (
+                    <div className="flex items-center gap-2">
+                      <UserAvatar
+                        name={lead.owner.name}
+                        avatar={lead.owner.avatar}
+                        size="xs"
+                      />
+                      <span>{lead.owner.name}</span>
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">Unassigned</span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Summary Notes</dt>
+                <dd className="mt-0.5 whitespace-pre-wrap break-words text-foreground/85">
+                  {lead.notes || "—"}
+                </dd>
+              </div>
+              <div className="border-t border-border pt-3 text-xs text-muted-foreground">
+                <div>Created: {formatDateTime(lead.createdAt)}</div>
+                <div>Updated: {formatDateTime(lead.updatedAt)}</div>
+              </div>
+            </dl>
+          </SurfaceCard>
+
+          <CrmFollowUpsPanel
+            entityType="LEAD"
+            entityId={lead.id}
+            owners={owners}
+            defaultAssigneeId={lead.ownerId}
+          />
+        </div>
 
         <div className="lg:col-span-2">
           <CrmActivitiesTimeline entityType="LEAD" entityId={lead.id} />
         </div>
       </div>
+
+      {/* Convert Lead Dialog */}
+      <Dialog open={convertOpen} onOpenChange={setConvertOpen}>
+        <DialogContent className={responsiveDialogClass("sm:max-w-xl")}>
+          <DialogHeader className="shrink-0 border-b border-border bg-background px-4 py-4 pr-12 text-left sm:px-6">
+            <DialogTitle>Convert Lead</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={handleConvert}
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          >
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+              <div className="space-y-3 rounded-lg border border-border p-3">
+                <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+                  <Checkbox
+                    checked={convertForm.createCompany}
+                    onCheckedChange={(v) =>
+                      setConvertForm({
+                        ...convertForm,
+                        createCompany: Boolean(v),
+                      })
+                    }
+                  />
+                  Create or link Company
+                </label>
+                {convertForm.createCompany && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <Label className="mb-1 block text-xs">
+                        Existing Company (optional)
+                      </Label>
+                      <Select
+                        value={convertForm.existingCompanyId || "__new__"}
+                        onValueChange={(v) =>
+                          setConvertForm({
+                            ...convertForm,
+                            existingCompanyId: v === "__new__" ? "" : v,
+                          })
+                        }
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__new__">Create new company</SelectItem>
+                          {companies.map((c) => (
+                            <SelectItem key={c.id} value={c.id}>
+                              {c.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {!convertForm.existingCompanyId && (
+                      <div>
+                        <Label className="mb-1 block text-xs">
+                          New Company Name
+                        </Label>
+                        <Input
+                          value={convertForm.companyName}
+                          onChange={(e) =>
+                            setConvertForm({
+                              ...convertForm,
+                              companyName: e.target.value,
+                            })
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border p-3 text-sm font-medium">
+                <Checkbox
+                  checked={convertForm.createContact}
+                  onCheckedChange={(v) =>
+                    setConvertForm({
+                      ...convertForm,
+                      createContact: Boolean(v),
+                    })
+                  }
+                />
+                Create Contact from lead details
+              </label>
+
+              <div className="space-y-3 rounded-lg border border-border p-3">
+                <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+                  <Checkbox
+                    checked={convertForm.createDeal}
+                    onCheckedChange={(v) =>
+                      setConvertForm({
+                        ...convertForm,
+                        createDeal: Boolean(v),
+                      })
+                    }
+                  />
+                  Create Deal in Pipeline
+                </label>
+                {convertForm.createDeal && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="sm:col-span-2">
+                      <Label className="mb-1 block text-xs">Deal Title</Label>
+                      <Input
+                        value={convertForm.dealTitle}
+                        onChange={(e) =>
+                          setConvertForm({
+                            ...convertForm,
+                            dealTitle: e.target.value,
+                          })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <Label className="mb-1 block text-xs">Pipeline Stage</Label>
+                      <Select
+                        value={convertForm.stageId}
+                        onValueChange={(v) =>
+                          setConvertForm({ ...convertForm, stageId: v })
+                        }
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Default stage" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {stages.map((s) => (
+                            <SelectItem key={s.id} value={s.id}>
+                              {s.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label className="mb-1 block text-xs">Service</Label>
+                      <Input
+                        value={convertForm.dealService}
+                        onChange={(e) =>
+                          setConvertForm({
+                            ...convertForm,
+                            dealService: e.target.value,
+                          })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <Label className="mb-1 block text-xs">Deal Value</Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={convertForm.dealValue}
+                        onChange={(e) =>
+                          setConvertForm({
+                            ...convertForm,
+                            dealValue: e.target.value,
+                          })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <Label className="mb-1 block text-xs">Currency</Label>
+                      <Input
+                        value={convertForm.dealCurrency}
+                        onChange={(e) =>
+                          setConvertForm({
+                            ...convertForm,
+                            dealCurrency: e.target.value.toUpperCase(),
+                          })
+                        }
+                        maxLength={3}
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <Label className="mb-1 block text-xs">
+                        Expected Close Date
+                      </Label>
+                      <Input
+                        type="date"
+                        value={convertForm.expectedCloseDate}
+                        onChange={(e) =>
+                          setConvertForm({
+                            ...convertForm,
+                            expectedCloseDate: e.target.value,
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+            <DialogFooter className="mx-0 mb-0 shrink-0 rounded-none border-t border-border bg-muted/40 px-4 py-3 sm:rounded-b-xl sm:px-6">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setConvertOpen(false)}
+                className="min-h-[44px] w-full cursor-pointer sm:min-h-[36px] sm:w-auto"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={converting}
+                className="min-h-[44px] w-full cursor-pointer sm:min-h-[36px] sm:w-auto"
+              >
+                {converting && (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                )}
+                Convert Lead
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <LeadFormDialog
         open={editOpen}

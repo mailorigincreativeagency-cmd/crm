@@ -62,6 +62,7 @@ import {
   LeadSourceBadge,
   LeadStatusBadge,
   PaginationBar,
+  formatMoney,
   formatShortDate,
 } from "./crmUi";
 
@@ -70,6 +71,9 @@ export interface LeadFormState {
   companyName: string;
   email: string;
   phone: string;
+  city: string;
+  service: string;
+  budget: string;
   source: LeadSource;
   status: LeadStatus;
   ownerId: string;
@@ -94,6 +98,9 @@ export function LeadFormDialog({
     companyName: "",
     email: "",
     phone: "",
+    city: "",
+    service: "",
+    budget: "",
     source: "OTHER",
     status: "NEW",
     ownerId: "",
@@ -109,6 +116,12 @@ export function LeadFormDialog({
         companyName: lead.companyName || "",
         email: lead.email || "",
         phone: lead.phone || "",
+        city: lead.city || "",
+        service: lead.service || "",
+        budget:
+          lead.budget !== undefined && lead.budget !== null
+            ? String(lead.budget)
+            : "",
         source: lead.source,
         status: lead.status,
         ownerId: lead.ownerId || "",
@@ -120,6 +133,9 @@ export function LeadFormDialog({
         companyName: "",
         email: "",
         phone: "",
+        city: "",
+        service: "",
+        budget: "",
         source: "OTHER",
         status: "NEW",
         ownerId: "",
@@ -134,6 +150,11 @@ export function LeadFormDialog({
       toast.error("Full name is required.");
       return;
     }
+    const budgetVal = form.budget.trim() ? Number(form.budget) : null;
+    if (budgetVal !== null && (!Number.isFinite(budgetVal) || budgetVal < 0)) {
+      toast.error("Enter a valid non-negative budget.");
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -141,6 +162,9 @@ export function LeadFormDialog({
         companyName: form.companyName.trim() || null,
         email: form.email.trim() || null,
         phone: form.phone.trim() || null,
+        city: form.city.trim() || null,
+        service: form.service.trim() || null,
+        budget: budgetVal,
         source: form.source,
         status: form.status,
         ownerId: form.ownerId || undefined,
@@ -206,6 +230,37 @@ export function LeadFormDialog({
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   placeholder="+91 98..."
+                />
+              </div>
+              <div>
+                <Label className="mb-1.5 block text-xs">City</Label>
+                <Input
+                  value={form.city}
+                  onChange={(e) => setForm({ ...form, city: e.target.value })}
+                  placeholder="e.g. Delhi"
+                  maxLength={120}
+                />
+              </div>
+              <div>
+                <Label className="mb-1.5 block text-xs">Service</Label>
+                <Input
+                  value={form.service}
+                  onChange={(e) => setForm({ ...form, service: e.target.value })}
+                  placeholder="e.g. SEO, Branding"
+                  maxLength={150}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <Label className="mb-1.5 block text-xs">
+                  Estimated Budget (INR · internal only)
+                </Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={form.budget}
+                  onChange={(e) => setForm({ ...form, budget: e.target.value })}
+                  placeholder="e.g. 50000"
                 />
               </div>
               <div>
@@ -423,7 +478,7 @@ export default function LeadsPage() {
             <SearchInput
               value={search}
               onChange={setSearch}
-              placeholder="Name, company, email or phone..."
+              placeholder="Name, company, city, service, email or phone..."
               ariaLabel="Search leads"
             />
           </FilterField>
@@ -613,6 +668,21 @@ export default function LeadsPage() {
                           {lead.companyName && (
                             <div className="text-xs text-muted-foreground">
                               {lead.companyName}
+                            </div>
+                          )}
+                          {(lead.city || lead.service || lead.budget) && (
+                            <div className="text-xs text-muted-foreground">
+                              {[
+                                lead.city,
+                                lead.service,
+                                lead.budget !== null &&
+                                lead.budget !== undefined &&
+                                lead.budget !== ""
+                                  ? formatMoney(lead.budget, "INR")
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
                             </div>
                           )}
                         </TableCell>

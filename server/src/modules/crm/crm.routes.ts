@@ -11,14 +11,22 @@ import {
   type CrmActivityEntityType,
 } from "./crm.service";
 import {
+  convertLeadSchema,
   createCompanySchema,
   createContactSchema,
   createCrmActivitySchema,
+  createDealSchema,
+  createFollowUpSchema,
   createLeadSchema,
+  createPipelineStageSchema,
+  moveDealSchema,
+  reorderPipelineStagesSchema,
   updateCompanySchema,
   updateContactSchema,
   updateCrmActivitySchema,
+  updateDealSchema,
   updateLeadSchema,
+  updatePipelineStageSchema,
 } from "./crm.validation";
 
 const router = Router();
@@ -51,6 +59,7 @@ function permissionForEntityType(entityType: string): string | null {
   if (entityType === "LEAD") return "crm_leads";
   if (entityType === "COMPANY") return "crm_companies";
   if (entityType === "CONTACT") return "crm_contacts";
+  if (entityType === "DEAL") return "crm_deals";
   return null;
 }
 
@@ -59,7 +68,8 @@ function assertAnyCrmPermission(req: Request) {
   if (
     !perms.includes("crm_leads") &&
     !perms.includes("crm_companies") &&
-    !perms.includes("crm_contacts")
+    !perms.includes("crm_contacts") &&
+    !perms.includes("crm_deals")
   ) {
     throw new AppError("Forbidden", 403, "FORBIDDEN");
   }
@@ -83,7 +93,7 @@ function assertEntityPermission(req: Request, entityType: string) {
   }
 }
 
-// ==================== OWNERS (for dropdowns) ====================
+// ==================== OWNERS ====================
 router.get(
   "/owners",
   async (req: Request, res: Response, next: NextFunction) => {
@@ -138,6 +148,23 @@ leadsRouter.post("/", async (req: Request, res: Response, next: NextFunction) =>
     next(err);
   }
 });
+
+leadsRouter.post(
+  "/:id/convert",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = parseOrThrow<any>(convertLeadSchema, req.body || {});
+      const data = await crmService.convertLead(
+        actorFromReq(req),
+        String(req.params.id),
+        parsed,
+      );
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 leadsRouter.put("/:id", async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -330,6 +357,232 @@ contactsRouter.delete(
 );
 
 router.use("/contacts", contactsRouter);
+
+// ==================== PIPELINE STAGES ====================
+const stagesRouter = Router();
+stagesRouter.use(requirePermission("crm_deals"));
+
+stagesRouter.get(
+  "/",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await crmService.listPipelineStages(req.user!.workspaceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+stagesRouter.post(
+  "/",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = parseOrThrow(createPipelineStageSchema, req.body);
+      const data = await crmService.createPipelineStage(
+        actorFromReq(req),
+        parsed,
+      );
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+stagesRouter.patch(
+  "/reorder",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = parseOrThrow<{ stageIds: string[] }>(
+        reorderPipelineStagesSchema,
+        req.body,
+      );
+      const data = await crmService.reorderPipelineStages(
+        actorFromReq(req),
+        parsed.stageIds,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+stagesRouter.put(
+  "/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = parseOrThrow(updatePipelineStageSchema, req.body);
+      const data = await crmService.updatePipelineStage(
+        actorFromReq(req),
+        String(req.params.id),
+        parsed,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+stagesRouter.delete(
+  "/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await crmService.deletePipelineStage(
+        actorFromReq(req),
+        String(req.params.id),
+      );
+      res.json({ success: true, message: "Pipeline stage deleted." });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.use("/pipeline-stages", stagesRouter);
+
+// ==================== DEALS ====================
+const dealsRouter = Router();
+dealsRouter.use(requirePermission("crm_deals"));
+
+dealsRouter.get(
+  "/",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await crmService.listDeals(req.user!.workspaceId, {
+        search: req.query.search ? String(req.query.search) : undefined,
+        stageId: req.query.stageId ? String(req.query.stageId) : undefined,
+        status: req.query.status ? String(req.query.status) : undefined,
+        companyId: req.query.companyId
+          ? String(req.query.companyId)
+          : undefined,
+        ownerId: req.query.ownerId ? String(req.query.ownerId) : undefined,
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+dealsRouter.get(
+  "/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await crmService.getDealById(
+        req.user!.workspaceId,
+        String(req.params.id),
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+dealsRouter.post(
+  "/",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = parseOrThrow(createDealSchema, req.body);
+      const data = await crmService.createDeal(actorFromReq(req), parsed);
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+dealsRouter.patch(
+  "/:id/move",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = parseOrThrow<{
+        stageId: string;
+        position: number;
+        lostReason?: string | null;
+      }>(moveDealSchema, req.body);
+      const data = await crmService.moveDeal(
+        actorFromReq(req),
+        String(req.params.id),
+        parsed,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+dealsRouter.put(
+  "/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = parseOrThrow(updateDealSchema, req.body);
+      const data = await crmService.updateDeal(
+        actorFromReq(req),
+        String(req.params.id),
+        parsed,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+dealsRouter.delete(
+  "/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await crmService.deleteDeal(actorFromReq(req), String(req.params.id));
+      res.json({ success: true, message: "Deal deleted." });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.use("/deals", dealsRouter);
+
+// ==================== FOLLOW-UPS (TASKS) ====================
+router.get(
+  "/follow-ups",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const entityType = String(req.query.entityType || "").toUpperCase();
+      const entityId = String(req.query.entityId || "").trim();
+      assertEntityPermission(req, entityType);
+      if (!entityId) {
+        throw new AppError("entityId is required.", 400, "VALIDATION_ERROR");
+      }
+      const data = await crmService.listFollowUps(
+        req.user!.workspaceId,
+        entityType as CrmActivityEntityType,
+        entityId,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/follow-ups",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = parseOrThrow<any>(createFollowUpSchema, req.body);
+      assertEntityPermission(req, parsed.entityType);
+      const data = await crmService.createFollowUp(actorFromReq(req), parsed);
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 // ==================== ACTIVITIES / NOTES TIMELINE ====================
 router.get(

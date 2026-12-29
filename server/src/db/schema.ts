@@ -1200,6 +1200,8 @@ export const companies = mysqlTable(
     workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
     name: varchar("name", { length: 200 }).notNull(),
     industry: varchar("industry", { length: 120 }),
+    gstNumber: varchar("gst_number", { length: 32 }),
+    city: varchar("city", { length: 120 }),
     website: varchar("website", { length: 255 }),
     phone: varchar("phone", { length: 40 }),
     email: varchar("email", { length: 255 }),
@@ -1248,6 +1250,7 @@ export const contacts = mysqlTable(
     lastName: varchar("last_name", { length: 100 }),
     email: varchar("email", { length: 255 }),
     phone: varchar("phone", { length: 40 }),
+    city: varchar("city", { length: 120 }),
     jobTitle: varchar("job_title", { length: 120 }),
     isPrimary: boolean("is_primary").default(false).notNull(),
     isClientVisible: boolean("is_client_visible").default(false).notNull(),
@@ -1324,6 +1327,7 @@ export const deals = mysqlTable(
     primaryContactId: varchar("primary_contact_id", { length: 36 }),
     stageId: varchar("stage_id", { length: 36 }).notNull(),
     title: varchar("title", { length: 255 }).notNull(),
+    service: varchar("service", { length: 150 }),
     value: decimal("value", { precision: 15, scale: 2 })
       .default("0.00")
       .notNull(),
@@ -1395,6 +1399,9 @@ export const leads = mysqlTable(
     companyName: varchar("company_name", { length: 200 }),
     email: varchar("email", { length: 255 }),
     phone: varchar("phone", { length: 40 }),
+    city: varchar("city", { length: 120 }),
+    service: varchar("service", { length: 150 }),
+    budget: decimal("budget", { precision: 15, scale: 2 }),
     source: mysqlEnum("source", [
       "WEBSITE",
       "REFERRAL",

@@ -76,6 +76,12 @@ const ContactsPage = lazy(
 const ContactDetailPage = lazy(
   () => import("./components/dashboard/crm/ContactDetailPage"),
 );
+const PipelinePage = lazy(
+  () => import("./components/dashboard/crm/PipelinePage"),
+);
+const DealDetailPage = lazy(
+  () => import("./components/dashboard/crm/DealDetailPage"),
+);
 
 // Admin Section
 const UserManagementPage = lazy(
@@ -303,6 +309,25 @@ export default function App() {
               element={
                 <Suspense fallback={<Loading />}>
                   <ContactDetailPage />
+                </Suspense>
+              }
+            />
+          </Route>
+
+          <Route element={<ProtectedRoute requiredPermission="crm_deals" />}>
+            <Route
+              path="pipeline"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <PipelinePage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="deals/:id"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <DealDetailPage />
                 </Suspense>
               }
             />

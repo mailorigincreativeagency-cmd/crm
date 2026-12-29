@@ -29,6 +29,7 @@ import {
 import { ConfirmDeleteDialog, formatDateTime } from "./crmUi";
 import { ContactFormDialog } from "./ContactsPage";
 import { CrmActivitiesTimeline } from "./CrmActivitiesTimeline";
+import { CrmFollowUpsPanel } from "./CrmFollowUpsPanel";
 
 export default function ContactDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -148,6 +149,7 @@ export default function ContactDetailPage() {
       />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="space-y-4">
         <SurfaceCard className="space-y-4 p-4 sm:p-6">
           <h2 className="text-base font-semibold text-foreground">Details</h2>
           <dl className="space-y-3 text-sm">
@@ -180,6 +182,10 @@ export default function ContactDetailPage() {
                 <Phone className="h-4 w-4 text-muted-foreground" />
                 <span>{contact.phone || "—"}</span>
               </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">City</dt>
+              <dd className="mt-0.5">{contact.city || "—"}</dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">Portal visibility</dt>
@@ -220,6 +226,14 @@ export default function ContactDetailPage() {
             </div>
           </dl>
         </SurfaceCard>
+
+        <CrmFollowUpsPanel
+          entityType="CONTACT"
+          entityId={contact.id}
+          owners={owners}
+          defaultAssigneeId={contact.ownerId}
+        />
+        </div>
 
         <div className="lg:col-span-2">
           <CrmActivitiesTimeline entityType="CONTACT" entityId={contact.id} />

@@ -68,6 +68,12 @@ const CrmNav: NavItem[] = [
     permission: "crm_leads",
   },
   {
+    title: "Pipeline",
+    url: "pipeline",
+    icon: KanbanSquare,
+    permission: "crm_deals",
+  },
+  {
     title: "Companies",
     url: "companies",
     icon: Building2,

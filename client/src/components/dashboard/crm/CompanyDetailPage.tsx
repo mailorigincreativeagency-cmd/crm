@@ -36,6 +36,7 @@ import {
 import { CompanyFormDialog } from "./CompaniesPage";
 import { ContactFormDialog } from "./ContactsPage";
 import { CrmActivitiesTimeline } from "./CrmActivitiesTimeline";
+import { CrmFollowUpsPanel } from "./CrmFollowUpsPanel";
 
 export default function CompanyDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -183,6 +184,14 @@ export default function CompanyDetailPage() {
                 </dd>
               </div>
               <div>
+                <dt className="text-xs text-muted-foreground">GST Number</dt>
+                <dd className="mt-0.5 tabular-nums">{company.gstNumber || "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">City</dt>
+                <dd className="mt-0.5">{company.city || "—"}</dd>
+              </div>
+              <div>
                 <dt className="text-xs text-muted-foreground">Address</dt>
                 <dd className="mt-0.5 flex items-start gap-1.5">
                   <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
@@ -272,6 +281,12 @@ export default function CompanyDetailPage() {
               </div>
             )}
           </SurfaceCard>
+          <CrmFollowUpsPanel
+            entityType="COMPANY"
+            entityId={company.id}
+            owners={owners}
+            defaultAssigneeId={company.ownerId}
+          />
         </div>
 
         <div className="lg:col-span-2">
