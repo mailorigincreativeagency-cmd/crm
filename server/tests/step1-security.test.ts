@@ -174,7 +174,7 @@ before(async () => {
   }
 
   ids.adminRole = await ensureRole("Admin", permNames);
-  ids.managerRole = await ensureRole("Manager", [
+  ids.managerRole = await ensureRole("Team Lead", [
     "dashboard_access",
     "my_tasks",
     "kanban_board",

@@ -22,6 +22,7 @@ import {
   crmConsentLogs,
   deals,
   leads,
+  notifications,
   permissions,
   pipelineStages,
   rolePermissions,
@@ -194,6 +195,7 @@ describe("Step 7B Foundations — Verticals, OWN/TEAM/ALL Scope, Normalization, 
         .where(inArray(taskAssignees.taskId, taskRows.map((t) => t.id)));
       await db.delete(tasks).where(eq(tasks.workspaceId, ids.ws));
     }
+    await db.delete(notifications).where(eq(notifications.workspaceId, ids.ws));
     await db.delete(crmConsentLogs).where(eq(crmConsentLogs.workspaceId, ids.ws));
     await db.delete(crmActivities).where(eq(crmActivities.workspaceId, ids.ws));
     await db.delete(leads).where(eq(leads.workspaceId, ids.ws));
@@ -360,6 +362,95 @@ describe("Step 7B Foundations — Verticals, OWN/TEAM/ALL Scope, Normalization, 
     assert.equal(mgrList.body.items.length, 3);
     const admList = await api("GET", "/api/crm/leads", { token: tokens.admin });
     assert.equal(admList.body.items.length, 3);
+
+    // Manager (crm_scope_all, NO user_management) sees ALL tasks & workspace dashboard summary,
+    // but cannot delete another user's task
+    const mgrTaskB = await api("GET", `/api/tasks/${taskBId}`, { token: tokens.manager });
+    assert.equal(mgrTaskB.status, 200);
+    const mgrDelTaskB = await api("DELETE", `/api/tasks/${taskBId}`, { token: tokens.manager });
+    assert.equal(mgrDelTaskB.status, 403);
+    const mgrDash = await api("GET", "/api/dashboard/summary?range=30d&scope=workspace", {
+      token: tokens.manager,
+    });
+    assert.equal(mgrDash.status, 200);
+
+    // Agent A cannot see Agent B's CRM lead in dashboard live activity feed
+    const agentALive = await api("GET", "/api/dashboard/live-activity", { token: tokens.agentA });
+    if (agentALive.status === 200 && Array.isArray(agentALive.body?.data)) {
+      assert.ok(
+        !agentALive.body.data.some((row: any) =>
+          String(row.actionTitle || "").includes("Bravo Secret"),
+        ),
+        "Agent A live activity must never expose Agent B lead",
+      );
+    }
+
+    // Team Lead 1 cannot see Team 2 Agent C's CRM lead in dashboard live activity feed
+    const tlLive = await api("GET", "/api/dashboard/live-activity", { token: tokens.teamLead1 });
+    if (tlLive.status === 200 && Array.isArray(tlLive.body?.data)) {
+      assert.ok(
+        !tlLive.body.data.some((row: any) =>
+          String(row.actionTitle || "").includes("Charlie Team2"),
+        ),
+        "Team Lead 1 live activity must never expose Team 2 lead",
+      );
+    }
+  });
+
+  test("seeded roles: Counsellor/Agent is OWN-only, Employee has no CRM access, notifications are recipient-scoped", async () => {
+    const [agentRole] = await db
+      .select()
+      .from(roles)
+      .where(eq(roles.name, "Counsellor/Agent"))
+      .limit(1);
+    assert.ok(agentRole, "Seeded Counsellor/Agent role must exist");
+    const agentPerms = await db
+      .select({ name: permissions.name })
+      .from(rolePermissions)
+      .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
+      .where(eq(rolePermissions.roleId, agentRole.id));
+    const aNames = new Set(agentPerms.map((p) => p.name));
+    assert.ok(aNames.has("crm_leads") && aNames.has("crm_deals"));
+    assert.ok(!aNames.has("crm_scope_all") && !aNames.has("crm_scope_team"));
+
+    const [empRole] = await db
+      .select()
+      .from(roles)
+      .where(eq(roles.name, "Employee"))
+      .limit(1);
+    assert.ok(empRole, "Seeded Employee role must exist");
+    const empPerms = await db
+      .select({ name: permissions.name })
+      .from(rolePermissions)
+      .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
+      .where(eq(rolePermissions.roleId, empRole.id));
+    const eNames = empPerms.map((p) => p.name);
+    assert.ok(
+      !eNames.some((n) => n.startsWith("crm_")),
+      "Ordinary Employee must have zero CRM permissions",
+    );
+
+    // Notification isolation: Agent A cannot see or mark-read Agent B's notification
+    const notifId = uuidv4();
+    await db.insert(notifications).values({
+      id: notifId,
+      workspaceId: ids.ws,
+      recipientId: ids.agentB,
+      type: "task.assigned",
+      category: "task",
+      priority: "normal",
+      isEssential: false,
+      title: "Private follow-up for Bravo",
+    });
+
+    const aInbox = await api("GET", "/api/notifications", { token: tokens.agentA });
+    assert.equal(aInbox.status, 200);
+    assert.ok(!aInbox.body.data.some((n: any) => n.id === notifId));
+
+    const aMark = await api("PATCH", `/api/notifications/${notifId}/read`, {
+      token: tokens.agentA,
+    });
+    assert.equal(aMark.status, 404);
   });
 
   test("consent & DND logs update lead state atomically", async () => {

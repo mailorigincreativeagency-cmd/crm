@@ -82,6 +82,20 @@ const ROLE_DEFINITIONS: Array<{
     ],
   },
   {
+    name: "Counsellor/Agent",
+    description: "Counsellor / Agent with own CRM records",
+    permissions: [
+      "dashboard_access",
+      "my_tasks",
+      "kanban_board",
+      "calendar",
+      "crm_leads",
+      "crm_companies",
+      "crm_contacts",
+      "crm_deals",
+    ],
+  },
+  {
     name: "Employee",
     description: "Regular Employee with basic access",
     permissions: [

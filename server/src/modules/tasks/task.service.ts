@@ -1016,9 +1016,10 @@ export class TaskService {
       ? canManageAll || isCreator || isAssignee || parentOwnerAdmin
       : canManageAll || isTeamManagerOfTask || isCreator || isAssignee;
 
+    const isTaskAdmin = actor.permissions.includes("user_management");
     const canDeleteTask = isSubtask
-      ? canManageAll || isCreator || isParentCreator
-      : canManageAll || isCreator;
+      ? isTaskAdmin || isCreator || isParentCreator
+      : isTaskAdmin || isCreator;
 
     return {
       id: task.id,
@@ -2253,8 +2254,9 @@ export class TaskService {
       parentTitle = p?.title ?? null;
     }
 
+    const isTaskAdmin = userPermissions.includes("user_management");
     const canDelete =
-      canManageAll ||
+      isTaskAdmin ||
       isCreator ||
       (isSubtask && parentCreatorId === userId);
 

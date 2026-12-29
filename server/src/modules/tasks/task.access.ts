@@ -197,6 +197,19 @@ export async function getSubtaskProgressMap(
 }
 
 /**
+ * True if actor has workspace-wide visibility (Admin/Manager).
+ * Note: user_management grants admin user-editing; crm_scope_all grants
+ * read/visibility scope across CRM, tasks, and dashboard without granting
+ * admin user-management powers.
+ */
+export function hasAllVisibilityScope(permissions: string[]): boolean {
+  return (
+    permissions.includes("user_management") ||
+    permissions.includes("crm_scope_all")
+  );
+}
+
+/**
  * Check if actor can view a task (without throwing).
  * Uses the exact same rules as getAccessibleTask.
  */
@@ -211,7 +224,7 @@ export async function canActorViewTask(
   isAssignee: boolean;
   isTeamManagerOfTask: boolean;
 }> {
-  const canManageAll = actor.permissions.includes("user_management");
+  const canManageAll = hasAllVisibilityScope(actor.permissions);
   const canManageTeam = actor.permissions.includes("team_management");
   const isTeamManagerOfTask =
     canManageTeam && !!actor.teamId && task.teamId === actor.teamId;
@@ -278,7 +291,7 @@ export async function batchCanActorViewTasks(
   >();
   if (taskRows.length === 0) return result;
 
-  const canManageAll = actor.permissions.includes("user_management");
+  const canManageAll = hasAllVisibilityScope(actor.permissions);
   const canManageTeam = actor.permissions.includes("team_management");
 
   const needExtraLookup: string[] = [];
@@ -381,7 +394,7 @@ export async function isParentOwnerOrAdmin(
 export function buildTaskVisibilityConditions(actor: TaskAccessActor): SQL[] {
   const conditions: SQL[] = [eq(tasks.workspaceId, actor.workspaceId)];
 
-  const canManageAll = actor.permissions.includes("user_management");
+  const canManageAll = hasAllVisibilityScope(actor.permissions);
   const canManageTeam = actor.permissions.includes("team_management");
 
   if (canManageAll) {
@@ -430,7 +443,7 @@ export async function getAccessibleTask(
     throw new AppError("Task not found", 404, "TASK_NOT_FOUND");
   }
 
-  const canManageAll = actor.permissions.includes("user_management");
+  const canManageAll = hasAllVisibilityScope(actor.permissions);
   const canManageTeam = actor.permissions.includes("team_management");
   const isTeamManagerOfTask =
     canManageTeam && !!actor.teamId && task.teamId === actor.teamId;

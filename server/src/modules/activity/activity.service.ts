@@ -1,7 +1,16 @@
 // src/modules/activity/activity.service.ts
 
 import { db } from "../../db/drizzle";
-import { activityLogs, tasks, users } from "../../db/schema";
+import {
+  activityLogs,
+  companies,
+  contacts,
+  deals,
+  leads,
+  tasks,
+  users,
+  workspaceMembers,
+} from "../../db/schema";
 import {
   eq,
   and,
@@ -19,6 +28,7 @@ import {
 } from "drizzle-orm";
 import {
   buildTaskVisibilityConditions,
+  hasAllVisibilityScope,
   type TaskAccessActor,
 } from "../tasks/task.access";
 import {
@@ -71,7 +81,7 @@ export class ActivityService {
    * descriptions, comments, or old values for tasks they cannot currently open.
    */
   private buildTaskPrivacyCondition(actor?: TaskAccessActor): SQL | null {
-    if (!actor || actor.permissions.includes("user_management")) {
+    if (!actor || hasAllVisibilityScope(actor.permissions)) {
       return null;
     }
 
@@ -80,9 +90,77 @@ export class ActivityService {
       .from(tasks)
       .where(and(...buildTaskVisibilityConditions(actor)));
 
-    return or(
-      ne(activityLogs.entityType, "task"),
-      inArray(activityLogs.entityId, visibleTaskIdsSubquery),
+    const isTeamScope =
+      actor.permissions.includes("crm_scope_team") && Boolean(actor.teamId);
+
+    const ownerCond = (ownerCol: any) =>
+      isTeamScope
+        ? inArray(
+            ownerCol,
+            db
+              .select({ userId: workspaceMembers.userId })
+              .from(workspaceMembers)
+              .where(
+                and(
+                  eq(workspaceMembers.workspaceId, actor.workspaceId),
+                  eq(workspaceMembers.teamId, actor.teamId!),
+                ),
+              ),
+          )
+        : eq(ownerCol, actor.id);
+
+    const visibleLeadIds = db
+      .select({ id: leads.id })
+      .from(leads)
+      .where(
+        and(eq(leads.workspaceId, actor.workspaceId), ownerCond(leads.ownerId)),
+      );
+    const visibleCompanyIds = db
+      .select({ id: companies.id })
+      .from(companies)
+      .where(
+        and(
+          eq(companies.workspaceId, actor.workspaceId),
+          ownerCond(companies.ownerId),
+        ),
+      );
+    const visibleContactIds = db
+      .select({ id: contacts.id })
+      .from(contacts)
+      .where(
+        and(
+          eq(contacts.workspaceId, actor.workspaceId),
+          ownerCond(contacts.ownerId),
+        ),
+      );
+    const visibleDealIds = db
+      .select({ id: deals.id })
+      .from(deals)
+      .where(
+        and(eq(deals.workspaceId, actor.workspaceId), ownerCond(deals.ownerId)),
+      );
+
+    return and(
+      or(
+        ne(activityLogs.entityType, "task"),
+        inArray(activityLogs.entityId, visibleTaskIdsSubquery),
+      ),
+      or(
+        ne(activityLogs.entityType, "lead"),
+        inArray(activityLogs.entityId, visibleLeadIds),
+      ),
+      or(
+        ne(activityLogs.entityType, "company"),
+        inArray(activityLogs.entityId, visibleCompanyIds),
+      ),
+      or(
+        ne(activityLogs.entityType, "contact"),
+        inArray(activityLogs.entityId, visibleContactIds),
+      ),
+      or(
+        ne(activityLogs.entityType, "deal"),
+        inArray(activityLogs.entityId, visibleDealIds),
+      ),
     ) as SQL;
   }
 

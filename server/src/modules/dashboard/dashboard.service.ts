@@ -11,6 +11,10 @@ import {
   userEvents,
   userEventInvitees,
   notifications,
+  leads,
+  companies,
+  contacts,
+  deals,
 } from "../../db/schema";
 import {
   eq,
@@ -44,6 +48,7 @@ import {
   batchCanActorViewTasks,
   buildTaskVisibilityConditions,
   formatWorkspaceDateDDMMYYYY,
+  hasAllVisibilityScope,
   toWorkspaceDateOnly,
   type TaskAccessActor,
 } from "../tasks/task.access";
@@ -686,7 +691,7 @@ export class DashboardService {
     userPermissions: string[],
     userTeamId?: string | null,
   ): any[] {
-    const canManageAll = userPermissions.includes("user_management");
+    const canManageAll = hasAllVisibilityScope(userPermissions);
 
     if (canManageAll) {
       return [];
@@ -706,7 +711,7 @@ export class DashboardService {
     userTeamId?: string | null,
     limit: number = 10,
   ) {
-    const canManageAll = userPermissions.includes("user_management");
+    const canManageAll = hasAllVisibilityScope(userPermissions);
 
     const canManageTeam = userPermissions.includes("team_management");
 
@@ -748,7 +753,7 @@ export class DashboardService {
       activityFilter.push(eq(activityLogs.userId, userId));
     }
 
-    // Never expose task activity (titles/actions) for tasks the viewer cannot currently open
+    // Never expose task or CRM activity (titles/actions) for records the viewer cannot currently open
     if (!canManageAll) {
       const visibleTaskIdsSubquery = db
         .select({ id: tasks.id })
@@ -763,10 +768,82 @@ export class DashboardService {
             }),
           ),
         );
+      const isTeamScope =
+        userPermissions.includes("crm_scope_team") && Boolean(userTeamId);
+      const ownerCond = (ownerCol: any) =>
+        isTeamScope
+          ? inArray(
+              ownerCol,
+              db
+                .select({ userId: workspaceMembers.userId })
+                .from(workspaceMembers)
+                .where(
+                  and(
+                    eq(workspaceMembers.workspaceId, workspaceId),
+                    eq(workspaceMembers.teamId, userTeamId!),
+                  ),
+                ),
+            )
+          : eq(ownerCol, userId);
+
       activityFilter.push(
         or(
           ne(activityLogs.entityType, "task"),
           inArray(activityLogs.entityId, visibleTaskIdsSubquery),
+        ),
+        or(
+          ne(activityLogs.entityType, "lead"),
+          inArray(
+            activityLogs.entityId,
+            db
+              .select({ id: leads.id })
+              .from(leads)
+              .where(
+                and(eq(leads.workspaceId, workspaceId), ownerCond(leads.ownerId)),
+              ),
+          ),
+        ),
+        or(
+          ne(activityLogs.entityType, "company"),
+          inArray(
+            activityLogs.entityId,
+            db
+              .select({ id: companies.id })
+              .from(companies)
+              .where(
+                and(
+                  eq(companies.workspaceId, workspaceId),
+                  ownerCond(companies.ownerId),
+                ),
+              ),
+          ),
+        ),
+        or(
+          ne(activityLogs.entityType, "contact"),
+          inArray(
+            activityLogs.entityId,
+            db
+              .select({ id: contacts.id })
+              .from(contacts)
+              .where(
+                and(
+                  eq(contacts.workspaceId, workspaceId),
+                  ownerCond(contacts.ownerId),
+                ),
+              ),
+          ),
+        ),
+        or(
+          ne(activityLogs.entityType, "deal"),
+          inArray(
+            activityLogs.entityId,
+            db
+              .select({ id: deals.id })
+              .from(deals)
+              .where(
+                and(eq(deals.workspaceId, workspaceId), ownerCond(deals.ownerId)),
+              ),
+          ),
         ),
       );
     }
@@ -1273,7 +1350,7 @@ export class DashboardService {
     const { range, days } = parseDashboardRange(rawRange);
     const scope = parseDashboardScope(rawScope);
 
-    if (scope === "workspace" && !userPermissions.includes("user_management")) {
+    if (scope === "workspace" && !hasAllVisibilityScope(userPermissions)) {
       throw new AppError(
         "You do not have permission to view workspace-wide trends.",
         403,

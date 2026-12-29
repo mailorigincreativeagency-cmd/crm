@@ -19,7 +19,8 @@ INSERT IGNORE INTO `roles` (`id`, `name`, `description`, `is_system`) VALUES
   ('10000000-0000-4000-8000-000000000001', 'Admin',     'Administrator with full access',            1),
   ('10000000-0000-4000-8000-000000000002', 'Manager',   'Team Manager with workspace CRM visibility', 1),
   ('10000000-0000-4000-8000-000000000003', 'Employee',  'Regular Employee / Agent (own records)',    1),
-  ('10000000-0000-4000-8000-000000000004', 'Team Lead', 'Team Lead with team-level CRM & task access', 1);
+  ('10000000-0000-4000-8000-000000000004', 'Team Lead',        'Team Lead with team-level CRM & task access', 1),
+  ('10000000-0000-4000-8000-000000000005', 'Counsellor/Agent', 'Counsellor / Agent with own CRM records',     1);
 
 -- 2. Permissions Catalog
 INSERT IGNORE INTO `permissions` (`id`, `name`, `description`, `module`) VALUES
@@ -87,6 +88,17 @@ INSERT IGNORE INTO `role_permissions` (`role_id`, `permission_id`) VALUES
   ('10000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000013'),
   ('10000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000014'),
   ('10000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000016');
+
+-- Counsellor/Agent: dashboard, tasks, kanban, calendar, crm (OWN scope only — no scope_all/scope_team)
+INSERT IGNORE INTO `role_permissions` (`role_id`, `permission_id`) VALUES
+  ('10000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000001'),
+  ('10000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000002'),
+  ('10000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000003'),
+  ('10000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000004'),
+  ('10000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000011'),
+  ('10000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000012'),
+  ('10000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000013'),
+  ('10000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000014');
 
 -- Employee: dashboard, tasks, kanban, calendar
 INSERT IGNORE INTO `role_permissions` (`role_id`, `permission_id`) VALUES
