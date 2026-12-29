@@ -1,0 +1,219 @@
+import { Loader2, ChevronLeft, ChevronRight } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import type {
+  CompanyStatus,
+  LeadSource,
+  LeadStatus,
+} from "@/services/crm.service";
+
+export const LEAD_STATUS_OPTIONS: Array<{ value: LeadStatus; label: string }> = [
+  { value: "NEW", label: "New" },
+  { value: "CONTACTED", label: "Contacted" },
+  { value: "QUALIFIED", label: "Qualified" },
+  { value: "UNQUALIFIED", label: "Unqualified" },
+  { value: "CONVERTED", label: "Converted" },
+];
+
+export const LEAD_SOURCE_OPTIONS: Array<{ value: LeadSource; label: string }> = [
+  { value: "WEBSITE", label: "Website" },
+  { value: "REFERRAL", label: "Referral" },
+  { value: "OUTBOUND", label: "Outbound" },
+  { value: "SOCIAL", label: "Social" },
+  { value: "OTHER", label: "Other" },
+];
+
+export const COMPANY_STATUS_OPTIONS: Array<{
+  value: CompanyStatus;
+  label: string;
+}> = [
+  { value: "PROSPECT", label: "Prospect" },
+  { value: "ACTIVE", label: "Active" },
+  { value: "INACTIVE", label: "Inactive" },
+];
+
+const LEAD_STATUS_STYLES: Record<LeadStatus, string> = {
+  NEW: "bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800",
+  CONTACTED:
+    "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800",
+  QUALIFIED:
+    "bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800",
+  UNQUALIFIED:
+    "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800/70 dark:text-slate-300 dark:border-slate-700",
+  CONVERTED:
+    "bg-purple-100 text-purple-800 border-purple-200 dark:bg-purple-950/60 dark:text-purple-300 dark:border-purple-800",
+};
+
+const COMPANY_STATUS_STYLES: Record<CompanyStatus, string> = {
+  PROSPECT:
+    "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800",
+  ACTIVE:
+    "bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800",
+  INACTIVE:
+    "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800/70 dark:text-slate-300 dark:border-slate-700",
+};
+
+export function LeadStatusBadge({ status }: { status: LeadStatus }) {
+  const label =
+    LEAD_STATUS_OPTIONS.find((o) => o.value === status)?.label || status;
+  return (
+    <Badge variant="outline" className={LEAD_STATUS_STYLES[status] || ""}>
+      {label}
+    </Badge>
+  );
+}
+
+export function LeadSourceBadge({ source }: { source: LeadSource }) {
+  const label =
+    LEAD_SOURCE_OPTIONS.find((o) => o.value === source)?.label || source;
+  return (
+    <Badge variant="secondary" className="font-normal">
+      {label}
+    </Badge>
+  );
+}
+
+export function CompanyStatusBadge({ status }: { status: CompanyStatus }) {
+  const label =
+    COMPANY_STATUS_OPTIONS.find((o) => o.value === status)?.label || status;
+  return (
+    <Badge variant="outline" className={COMPANY_STATUS_STYLES[status] || ""}>
+      {label}
+    </Badge>
+  );
+}
+
+export function formatShortDate(iso?: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+export function formatDateTime(iso?: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+interface ConfirmDeleteDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  loading?: boolean;
+  onConfirm: () => void | Promise<void>;
+}
+
+export function ConfirmDeleteDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  confirmLabel = "Delete",
+  loading = false,
+  onConfirm,
+}: ConfirmDeleteDialogProps) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={loading} className="cursor-pointer">
+            Cancel
+          </AlertDialogCancel>
+          <AlertDialogAction
+            disabled={loading}
+            onClick={(e) => {
+              e.preventDefault();
+              void onConfirm();
+            }}
+            className="cursor-pointer bg-rose-600 text-white hover:bg-rose-700"
+          >
+            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {confirmLabel}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+interface PaginationBarProps {
+  page: number;
+  pageSize: number;
+  total: number;
+  onPageChange: (next: number) => void;
+}
+
+export function PaginationBar({
+  page,
+  pageSize,
+  total,
+  onPageChange,
+}: PaginationBarProps) {
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  if (total <= pageSize && page === 1) return null;
+  const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const end = Math.min(total, page * pageSize);
+
+  return (
+    <div className="flex flex-col gap-2 border-t border-border px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+      <span className="tabular-nums">
+        Showing {start}–{end} of {total}
+      </span>
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={page <= 1}
+          onClick={() => onPageChange(page - 1)}
+          className="min-h-[38px] cursor-pointer gap-1 sm:min-h-[32px]"
+        >
+          <ChevronLeft className="h-4 w-4" />
+          Prev
+        </Button>
+        <span className="tabular-nums">
+          Page {page} / {totalPages}
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={page >= totalPages}
+          onClick={() => onPageChange(page + 1)}
+          className="min-h-[38px] cursor-pointer gap-1 sm:min-h-[32px]"
+        >
+          Next
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+      </div>
+    </div>
+  );
+}

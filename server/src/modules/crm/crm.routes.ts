@@ -1,0 +1,413 @@
+import { Router, Request, Response, NextFunction } from "express";
+import {
+  authenticate,
+  requireInternalUser,
+  requirePermission,
+} from "../../middlewares/auth.middleware";
+import { getClientIp } from "../../utils/getIp";
+import { AppError } from "../../utils/AppError";
+import {
+  crmService,
+  type CrmActivityEntityType,
+} from "./crm.service";
+import {
+  createCompanySchema,
+  createContactSchema,
+  createCrmActivitySchema,
+  createLeadSchema,
+  updateCompanySchema,
+  updateContactSchema,
+  updateCrmActivitySchema,
+  updateLeadSchema,
+} from "./crm.validation";
+
+const router = Router();
+
+// Strictly internal users only (default deny)
+router.use(authenticate, requireInternalUser);
+
+function actorFromReq(req: Request) {
+  return {
+    id: req.user!.id,
+    workspaceId: req.user!.workspaceId,
+    ipAddress: getClientIp(req),
+  };
+}
+
+function parseOrThrow<T>(schema: any, input: unknown): T {
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    const first = result.error.issues?.[0];
+    throw new AppError(
+      first?.message || "Invalid input.",
+      400,
+      "VALIDATION_ERROR",
+    );
+  }
+  return result.data as T;
+}
+
+function permissionForEntityType(entityType: string): string | null {
+  if (entityType === "LEAD") return "crm_leads";
+  if (entityType === "COMPANY") return "crm_companies";
+  if (entityType === "CONTACT") return "crm_contacts";
+  return null;
+}
+
+function assertAnyCrmPermission(req: Request) {
+  const perms = req.user?.permissions ?? [];
+  if (
+    !perms.includes("crm_leads") &&
+    !perms.includes("crm_companies") &&
+    !perms.includes("crm_contacts")
+  ) {
+    throw new AppError("Forbidden", 403, "FORBIDDEN");
+  }
+}
+
+function assertEntityPermission(req: Request, entityType: string) {
+  const required = permissionForEntityType(entityType);
+  if (!required) {
+    throw new AppError(
+      "Unsupported CRM entity type.",
+      400,
+      "INVALID_ENTITY_TYPE",
+    );
+  }
+  if (!(req.user?.permissions ?? []).includes(required)) {
+    throw new AppError(
+      `You don't have permission: ${required}`,
+      403,
+      "FORBIDDEN",
+    );
+  }
+}
+
+// ==================== OWNERS (for dropdowns) ====================
+router.get(
+  "/owners",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertAnyCrmPermission(req);
+      const data = await crmService.listOwners(req.user!.workspaceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ==================== LEADS ====================
+const leadsRouter = Router();
+leadsRouter.use(requirePermission("crm_leads"));
+
+leadsRouter.get("/", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const data = await crmService.listLeads(req.user!.workspaceId, {
+      search: req.query.search ? String(req.query.search) : undefined,
+      status: req.query.status ? String(req.query.status) : undefined,
+      source: req.query.source ? String(req.query.source) : undefined,
+      ownerId: req.query.ownerId ? String(req.query.ownerId) : undefined,
+      page: req.query.page,
+      pageSize: req.query.pageSize,
+    });
+    res.json({ success: true, ...data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+leadsRouter.get("/:id", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const data = await crmService.getLeadById(
+      req.user!.workspaceId,
+      String(req.params.id),
+    );
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+leadsRouter.post("/", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const parsed = parseOrThrow(createLeadSchema, req.body);
+    const data = await crmService.createLead(actorFromReq(req), parsed);
+    res.status(201).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+leadsRouter.put("/:id", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const parsed = parseOrThrow(updateLeadSchema, req.body);
+    const data = await crmService.updateLead(
+      actorFromReq(req),
+      String(req.params.id),
+      parsed,
+    );
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+leadsRouter.delete(
+  "/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await crmService.deleteLead(actorFromReq(req), String(req.params.id));
+      res.json({ success: true, message: "Lead deleted." });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.use("/leads", leadsRouter);
+
+// ==================== COMPANIES ====================
+const companiesRouter = Router();
+companiesRouter.use(requirePermission("crm_companies"));
+
+companiesRouter.get(
+  "/",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await crmService.listCompanies(req.user!.workspaceId, {
+        search: req.query.search ? String(req.query.search) : undefined,
+        status: req.query.status ? String(req.query.status) : undefined,
+        ownerId: req.query.ownerId ? String(req.query.ownerId) : undefined,
+        page: req.query.page,
+        pageSize: req.query.pageSize,
+      });
+      res.json({ success: true, ...data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+companiesRouter.get(
+  "/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await crmService.getCompanyById(
+        req.user!.workspaceId,
+        String(req.params.id),
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+companiesRouter.post(
+  "/",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = parseOrThrow(createCompanySchema, req.body);
+      const data = await crmService.createCompany(actorFromReq(req), parsed);
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+companiesRouter.put(
+  "/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = parseOrThrow(updateCompanySchema, req.body);
+      const data = await crmService.updateCompany(
+        actorFromReq(req),
+        String(req.params.id),
+        parsed,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+companiesRouter.delete(
+  "/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await crmService.deleteCompany(actorFromReq(req), String(req.params.id));
+      res.json({ success: true, message: "Company deleted." });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.use("/companies", companiesRouter);
+
+// ==================== CONTACTS ====================
+const contactsRouter = Router();
+contactsRouter.use(requirePermission("crm_contacts"));
+
+contactsRouter.get(
+  "/",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await crmService.listContacts(req.user!.workspaceId, {
+        search: req.query.search ? String(req.query.search) : undefined,
+        companyId: req.query.companyId
+          ? String(req.query.companyId)
+          : undefined,
+        ownerId: req.query.ownerId ? String(req.query.ownerId) : undefined,
+        page: req.query.page,
+        pageSize: req.query.pageSize,
+      });
+      res.json({ success: true, ...data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+contactsRouter.get(
+  "/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await crmService.getContactById(
+        req.user!.workspaceId,
+        String(req.params.id),
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+contactsRouter.post(
+  "/",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = parseOrThrow(createContactSchema, req.body);
+      const data = await crmService.createContact(actorFromReq(req), parsed);
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+contactsRouter.put(
+  "/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = parseOrThrow(updateContactSchema, req.body);
+      const data = await crmService.updateContact(
+        actorFromReq(req),
+        String(req.params.id),
+        parsed,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+contactsRouter.delete(
+  "/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await crmService.deleteContact(actorFromReq(req), String(req.params.id));
+      res.json({ success: true, message: "Contact deleted." });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.use("/contacts", contactsRouter);
+
+// ==================== ACTIVITIES / NOTES TIMELINE ====================
+router.get(
+  "/activities",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const entityType = String(req.query.entityType || "").toUpperCase();
+      const entityId = String(req.query.entityId || "").trim();
+      assertEntityPermission(req, entityType);
+      if (!entityId) {
+        throw new AppError("entityId is required.", 400, "VALIDATION_ERROR");
+      }
+      const data = await crmService.listActivities(
+        req.user!.workspaceId,
+        entityType as CrmActivityEntityType,
+        entityId,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/activities",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = parseOrThrow<any>(createCrmActivitySchema, req.body);
+      assertEntityPermission(req, parsed.entityType);
+      const data = await crmService.createActivity(actorFromReq(req), parsed);
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.put(
+  "/activities/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const existing = await crmService.getActivityById(
+        req.user!.workspaceId,
+        String(req.params.id),
+      );
+      assertEntityPermission(req, existing.entityType);
+      const parsed = parseOrThrow(updateCrmActivitySchema, req.body);
+      const data = await crmService.updateActivity(
+        actorFromReq(req),
+        String(req.params.id),
+        parsed,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.delete(
+  "/activities/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const existing = await crmService.getActivityById(
+        req.user!.workspaceId,
+        String(req.params.id),
+      );
+      assertEntityPermission(req, existing.entityType);
+      await crmService.deleteActivity(
+        actorFromReq(req),
+        String(req.params.id),
+      );
+      res.json({ success: true, message: "Note deleted." });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+export default router;

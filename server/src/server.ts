@@ -19,6 +19,7 @@ import dashboardRoutes from "./modules/dashboard/dashboard.routes";
 import kanbanRoutes from "./modules/kanban/kanban.routes";
 import calendarRoutes from "./modules/calendar/calendar.routes";
 import analyticsRoutes from "./modules/analytics/analytics.routes";
+import crmRoutes from "./modules/crm/crm.routes";
 import {
   authenticateTaskAttachmentView,
   taskAttachmentService,
@@ -208,6 +209,7 @@ app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/kanban", kanbanRoutes);
 app.use("/api/calendar", calendarRoutes);
 app.use("/api/analytics", analyticsRoutes);
+app.use("/api/crm", crmRoutes);
 app.use("/api/mcp", createMcpApiRouter());
 
 // Health check

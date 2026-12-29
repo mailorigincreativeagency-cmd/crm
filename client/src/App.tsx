@@ -59,6 +59,24 @@ const EmailCenter = lazy(
 );
 const Teams = lazy(() => import("./components/dashboard/teams/Teams"));
 
+// CRM Section
+const LeadsPage = lazy(() => import("./components/dashboard/crm/LeadsPage"));
+const LeadDetailPage = lazy(
+  () => import("./components/dashboard/crm/LeadDetailPage"),
+);
+const CompaniesPage = lazy(
+  () => import("./components/dashboard/crm/CompaniesPage"),
+);
+const CompanyDetailPage = lazy(
+  () => import("./components/dashboard/crm/CompanyDetailPage"),
+);
+const ContactsPage = lazy(
+  () => import("./components/dashboard/crm/ContactsPage"),
+);
+const ContactDetailPage = lazy(
+  () => import("./components/dashboard/crm/ContactDetailPage"),
+);
+
 // Admin Section
 const UserManagementPage = lazy(
   () => import("./components/dashboard/user_management/User_Management"),
@@ -227,6 +245,64 @@ export default function App() {
               element={
                 <Suspense fallback={<TeamsLoader />}>
                   <Teams />
+                </Suspense>
+              }
+            />
+          </Route>
+
+          {/* CRM Section */}
+          <Route element={<ProtectedRoute requiredPermission="crm_leads" />}>
+            <Route
+              path="leads"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <LeadsPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="leads/:id"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <LeadDetailPage />
+                </Suspense>
+              }
+            />
+          </Route>
+
+          <Route element={<ProtectedRoute requiredPermission="crm_companies" />}>
+            <Route
+              path="companies"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <CompaniesPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="companies/:id"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <CompanyDetailPage />
+                </Suspense>
+              }
+            />
+          </Route>
+
+          <Route element={<ProtectedRoute requiredPermission="crm_contacts" />}>
+            <Route
+              path="contacts"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <ContactsPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="contacts/:id"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <ContactDetailPage />
                 </Suspense>
               }
             />

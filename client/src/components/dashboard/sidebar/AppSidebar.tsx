@@ -1,9 +1,11 @@
 // src/components/dashboard/sidebar/AppSidebar.tsx
 import {
   Bell,
+  Building2,
   CalendarDays,
   ChartColumnBig,
   ChevronUp,
+  Contact,
   KanbanSquare,
   LayoutDashboard,
   LogOut,
@@ -13,6 +15,7 @@ import {
   Settings,
   ShieldCheck,
   UserCog,
+  UserPlus,
   Users,
   X,
   type LucideIcon,
@@ -56,6 +59,27 @@ interface NavItem {
 // =========================================
 // Menu Items Definition (permissions unchanged)
 // =========================================
+
+const CrmNav: NavItem[] = [
+  {
+    title: "Leads",
+    url: "leads",
+    icon: UserPlus,
+    permission: "crm_leads",
+  },
+  {
+    title: "Companies",
+    url: "companies",
+    icon: Building2,
+    permission: "crm_companies",
+  },
+  {
+    title: "Contacts",
+    url: "contacts",
+    icon: Contact,
+    permission: "crm_contacts",
+  },
+];
 
 const WorkspaceNav: NavItem[] = [
   {
@@ -154,6 +178,7 @@ const general = [
 
 // Export all routes for DashboardLayout header
 export const allDashboardRoutes = [
+  ...CrmNav,
   ...WorkspaceNav,
   ...TeamNav,
   ...Admin,
@@ -200,6 +225,7 @@ export function AppSidebar() {
       : items.filter((item) => !item.permission);
 
   const groups = [
+    { key: "crm", label: "CRM", items: filterByPermission(CrmNav) },
     { key: "workspace", label: "Workspace", items: filterByPermission(WorkspaceNav) },
     { key: "team", label: "Communication & Teams", items: filterByPermission(TeamNav) },
     { key: "admin", label: "Administration", items: filterByPermission(Admin) },

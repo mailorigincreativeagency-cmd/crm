@@ -1,0 +1,701 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { UserAvatar } from "@/components/ui/user-avatar";
+import {
+  EmptyState,
+  ErrorState,
+  FilterBar,
+  FilterField,
+  LoadingState,
+  PageHeader,
+  SearchInput,
+  SurfaceCard,
+  TableShell,
+  responsiveDialogClass,
+} from "../shared";
+import {
+  crmService,
+  getApiErrorMessage,
+  type CrmUserRef,
+  type Lead,
+  type LeadSource,
+  type LeadStatus,
+} from "@/services/crm.service";
+import {
+  ConfirmDeleteDialog,
+  LEAD_SOURCE_OPTIONS,
+  LEAD_STATUS_OPTIONS,
+  LeadSourceBadge,
+  LeadStatusBadge,
+  PaginationBar,
+  formatShortDate,
+} from "./crmUi";
+
+export interface LeadFormState {
+  fullName: string;
+  companyName: string;
+  email: string;
+  phone: string;
+  source: LeadSource;
+  status: LeadStatus;
+  ownerId: string;
+  notes: string;
+}
+
+export function LeadFormDialog({
+  open,
+  onOpenChange,
+  lead,
+  owners,
+  onSaved,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  lead: Lead | null;
+  owners: CrmUserRef[];
+  onSaved: () => void | Promise<void>;
+}) {
+  const [form, setForm] = useState<LeadFormState>({
+    fullName: "",
+    companyName: "",
+    email: "",
+    phone: "",
+    source: "OTHER",
+    status: "NEW",
+    ownerId: "",
+    notes: "",
+  });
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    if (lead) {
+      setForm({
+        fullName: lead.fullName,
+        companyName: lead.companyName || "",
+        email: lead.email || "",
+        phone: lead.phone || "",
+        source: lead.source,
+        status: lead.status,
+        ownerId: lead.ownerId || "",
+        notes: lead.notes || "",
+      });
+    } else {
+      setForm({
+        fullName: "",
+        companyName: "",
+        email: "",
+        phone: "",
+        source: "OTHER",
+        status: "NEW",
+        ownerId: "",
+        notes: "",
+      });
+    }
+  }, [open, lead]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.fullName.trim()) {
+      toast.error("Full name is required.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = {
+        fullName: form.fullName.trim(),
+        companyName: form.companyName.trim() || null,
+        email: form.email.trim() || null,
+        phone: form.phone.trim() || null,
+        source: form.source,
+        status: form.status,
+        ownerId: form.ownerId || undefined,
+        notes: form.notes.trim() || null,
+      };
+      if (lead) {
+        await crmService.updateLead(lead.id, payload);
+        toast.success("Lead updated.");
+      } else {
+        await crmService.createLead(payload);
+        toast.success("Lead created.");
+      }
+      onOpenChange(false);
+      await onSaved();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to save lead."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className={responsiveDialogClass("max-w-xl")}>
+        <DialogHeader>
+          <DialogTitle>{lead ? "Edit Lead" : "New Lead"}</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <Label className="mb-1.5 block text-xs">Full Name *</Label>
+              <Input
+                value={form.fullName}
+                onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+                placeholder="e.g. Rohan Mehta"
+                required
+              />
+            </div>
+            <div>
+              <Label className="mb-1.5 block text-xs">Company Name</Label>
+              <Input
+                value={form.companyName}
+                onChange={(e) => setForm({ ...form, companyName: e.target.value })}
+                placeholder="e.g. Acme Studios"
+              />
+            </div>
+            <div>
+              <Label className="mb-1.5 block text-xs">Email</Label>
+              <Input
+                type="email"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                placeholder="rohan@example.com"
+              />
+            </div>
+            <div>
+              <Label className="mb-1.5 block text-xs">Phone</Label>
+              <Input
+                value={form.phone}
+                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                placeholder="+91 98..."
+              />
+            </div>
+            <div>
+              <Label className="mb-1.5 block text-xs">Status</Label>
+              <Select
+                value={form.status}
+                onValueChange={(v) => setForm({ ...form, status: v as LeadStatus })}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {LEAD_STATUS_OPTIONS.map((o) => (
+                    <SelectItem key={o.value} value={o.value}>
+                      {o.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="mb-1.5 block text-xs">Source</Label>
+              <Select
+                value={form.source}
+                onValueChange={(v) => setForm({ ...form, source: v as LeadSource })}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {LEAD_SOURCE_OPTIONS.map((o) => (
+                    <SelectItem key={o.value} value={o.value}>
+                      {o.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="sm:col-span-2">
+              <Label className="mb-1.5 block text-xs">Owner</Label>
+              <Select
+                value={form.ownerId || "__default__"}
+                onValueChange={(v) =>
+                  setForm({ ...form, ownerId: v === "__default__" ? "" : v })
+                }
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Assign to me" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__default__">Assign to me</SelectItem>
+                  {owners.map((u) => (
+                    <SelectItem key={u.id} value={u.id}>
+                      {u.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div>
+            <Label className="mb-1.5 block text-xs">Summary Notes</Label>
+            <Textarea
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              rows={3}
+              placeholder="Initial inquiry context..."
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              className="cursor-pointer"
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving} className="cursor-pointer">
+              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {lead ? "Save Changes" : "Create Lead"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export default function LeadsPage() {
+  const [items, setItems] = useState<Lead[]>([]);
+  const [owners, setOwners] = useState<CrmUserRef[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const pageSize = 25;
+
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [status, setStatus] = useState("ALL");
+  const [source, setSource] = useState("ALL");
+  const [ownerId, setOwnerId] = useState("ALL");
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState<Lead | null>(null);
+  const [deleting, setDeleting] = useState<Lead | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const loadOwners = useCallback(async () => {
+    try {
+      setOwners(await crmService.listOwners());
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await crmService.listLeads({
+        search: debouncedSearch || undefined,
+        status: status !== "ALL" ? status : undefined,
+        source: source !== "ALL" ? source : undefined,
+        ownerId: ownerId !== "ALL" ? ownerId : undefined,
+        page,
+        pageSize,
+      });
+      setItems(res.items);
+      setTotal(res.total);
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Failed to load leads."));
+    } finally {
+      setLoading(false);
+    }
+  }, [debouncedSearch, status, source, ownerId, page]);
+
+  useEffect(() => {
+    void loadOwners();
+  }, [loadOwners]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const activeFilters =
+    (status !== "ALL" ? 1 : 0) +
+    (source !== "ALL" ? 1 : 0) +
+    (ownerId !== "ALL" ? 1 : 0) +
+    (search ? 1 : 0);
+
+  const clearFilters = () => {
+    setSearch("");
+    setDebouncedSearch("");
+    setStatus("ALL");
+    setSource("ALL");
+    setOwnerId("ALL");
+    setPage(1);
+  };
+
+  const handleDelete = async () => {
+    if (!deleting) return;
+    setDeleteLoading(true);
+    try {
+      await crmService.deleteLead(deleting.id);
+      toast.success("Lead deleted.");
+      setDeleting(null);
+      await load();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to delete lead."));
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto w-full min-w-0 space-y-4 pb-8">
+      <PageHeader
+        title="Leads"
+        badge={total}
+        description="Track inbound and outbound prospects before converting them into accounts."
+        actions={
+          <Button
+            type="button"
+            onClick={() => {
+              setEditing(null);
+              setDialogOpen(true);
+            }}
+            className="min-h-[44px] w-full cursor-pointer gap-1.5 sm:min-h-[38px] sm:w-auto"
+          >
+            <Plus className="h-4 w-4" />
+            New Lead
+          </Button>
+        }
+      />
+
+      <FilterBar onClear={clearFilters} activeCount={activeFilters}>
+        <div className="min-w-[200px] flex-1">
+          <FilterField label="Search">
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder="Name, company, email or phone..."
+              ariaLabel="Search leads"
+            />
+          </FilterField>
+        </div>
+        <FilterField label="Status">
+          <Select
+            value={status}
+            onValueChange={(v) => {
+              setStatus(v);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="min-h-[44px] w-full sm:min-h-[38px] sm:w-[150px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All statuses</SelectItem>
+              {LEAD_STATUS_OPTIONS.map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </FilterField>
+        <FilterField label="Source">
+          <Select
+            value={source}
+            onValueChange={(v) => {
+              setSource(v);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="min-h-[44px] w-full sm:min-h-[38px] sm:w-[150px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All sources</SelectItem>
+              {LEAD_SOURCE_OPTIONS.map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </FilterField>
+        <FilterField label="Owner">
+          <Select
+            value={ownerId}
+            onValueChange={(v) => {
+              setOwnerId(v);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="min-h-[44px] w-full sm:min-h-[38px] sm:w-[160px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All owners</SelectItem>
+              {owners.map((u) => (
+                <SelectItem key={u.id} value={u.id}>
+                  {u.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </FilterField>
+      </FilterBar>
+
+      <SurfaceCard className="overflow-hidden">
+        {loading ? (
+          <LoadingState rows={5} variant="list" />
+        ) : error ? (
+          <ErrorState message={error} onRetry={() => void load()} />
+        ) : items.length === 0 ? (
+          <EmptyState
+            icon={UserPlus}
+            title={activeFilters > 0 ? "No matching leads" : "No leads yet"}
+            description={
+              activeFilters > 0
+                ? "Try clearing your search or filters."
+                : "Add your first prospect to start tracking inquiries."
+            }
+            action={
+              activeFilters > 0 ? (
+                <Button variant="outline" onClick={clearFilters} className="cursor-pointer">
+                  Clear filters
+                </Button>
+              ) : (
+                <Button
+                  onClick={() => {
+                    setEditing(null);
+                    setDialogOpen(true);
+                  }}
+                  className="cursor-pointer gap-1.5"
+                >
+                  <Plus className="h-4 w-4" />
+                  New Lead
+                </Button>
+              )
+            }
+          />
+        ) : (
+          <>
+            {/* Mobile Cards */}
+            <div className="divide-y divide-border md:hidden">
+              {items.map((lead) => (
+                <div key={lead.id} className="space-y-2 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <Link
+                        to={`/dashboard/leads/${lead.id}`}
+                        className="block truncate font-semibold text-foreground hover:text-primary"
+                      >
+                        {lead.fullName}
+                      </Link>
+                      {lead.companyName && (
+                        <p className="truncate text-xs text-muted-foreground">
+                          {lead.companyName}
+                        </p>
+                      )}
+                    </div>
+                    <LeadStatusBadge status={lead.status} />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <LeadSourceBadge source={lead.source} />
+                    {lead.email && <span className="truncate">{lead.email}</span>}
+                    {lead.phone && <span>{lead.phone}</span>}
+                  </div>
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-xs text-muted-foreground">
+                      {lead.owner?.name || "Unassigned"} · {formatShortDate(lead.createdAt)}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Edit lead"
+                        onClick={() => {
+                          setEditing(lead);
+                          setDialogOpen(true);
+                        }}
+                        className="h-9 w-9 cursor-pointer"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Delete lead"
+                        onClick={() => setDeleting(lead)}
+                        className="h-9 w-9 cursor-pointer hover:text-rose-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block">
+              <TableShell>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Lead</TableHead>
+                      <TableHead>Contact</TableHead>
+                      <TableHead>Source</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Owner</TableHead>
+                      <TableHead>Created</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {items.map((lead) => (
+                      <TableRow key={lead.id}>
+                        <TableCell>
+                          <Link
+                            to={`/dashboard/leads/${lead.id}`}
+                            className="font-medium text-foreground hover:text-primary hover:underline"
+                          >
+                            {lead.fullName}
+                          </Link>
+                          {lead.companyName && (
+                            <div className="text-xs text-muted-foreground">
+                              {lead.companyName}
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          <div>{lead.email || "—"}</div>
+                          <div>{lead.phone || ""}</div>
+                        </TableCell>
+                        <TableCell>
+                          <LeadSourceBadge source={lead.source} />
+                        </TableCell>
+                        <TableCell>
+                          <LeadStatusBadge status={lead.status} />
+                        </TableCell>
+                        <TableCell>
+                          {lead.owner ? (
+                            <div className="flex items-center gap-2 text-sm">
+                              <UserAvatar
+                                name={lead.owner.name}
+                                avatar={lead.owner.avatar}
+                                size="xs"
+                              />
+                              <span className="truncate">{lead.owner.name}</span>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-xs tabular-nums text-muted-foreground">
+                          {formatShortDate(lead.createdAt)}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label="Edit lead"
+                              onClick={() => {
+                                setEditing(lead);
+                                setDialogOpen(true);
+                              }}
+                              className="h-8 w-8 cursor-pointer"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label="Delete lead"
+                              onClick={() => setDeleting(lead)}
+                              className="h-8 w-8 cursor-pointer hover:text-rose-600"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableShell>
+            </div>
+
+            <PaginationBar
+              page={page}
+              pageSize={pageSize}
+              total={total}
+              onPageChange={setPage}
+            />
+          </>
+        )}
+      </SurfaceCard>
+
+      <LeadFormDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        lead={editing}
+        owners={owners}
+        onSaved={load}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleting)}
+        onOpenChange={(o) => !o && setDeleting(null)}
+        title="Delete lead?"
+        description={
+          deleting
+            ? `Are you sure you want to permanently delete "${deleting.fullName}" and all its notes?`
+            : ""
+        }
+        loading={deleteLoading}
+        onConfirm={handleDelete}
+      />
+    </div>
+  );
+}

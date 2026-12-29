@@ -23,6 +23,11 @@ const ALL_PERMISSIONS = [
   // Analytics
   "analytics",
 
+  // CRM
+  "crm_leads",
+  "crm_companies",
+  "crm_contacts",
+
   // Admin (restricted)
   "user_management",
   "role_management",
@@ -49,6 +54,9 @@ const ROLE_DEFINITIONS: Array<{
       "calendar",
       "email_center",
       "team_management",
+      "crm_leads",
+      "crm_companies",
+      "crm_contacts",
     ],
   },
   {
@@ -76,6 +84,7 @@ function getModuleForPermission(permission: string): string {
     return "tasks";
   if (permission === "team_management") return "teams";
   if (permission === "email_center") return "communication";
+  if (permission.startsWith("crm_")) return "crm";
   if (permission === "analytics") return "analytics";
   return "general";
 }
