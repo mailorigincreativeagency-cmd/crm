@@ -20,6 +20,70 @@ export type VerticalType = "EDUCATION" | "SALES" | "BPO";
 export type ConsentStatus = "UNKNOWN" | "GRANTED" | "WITHDRAWN";
 export type ConsentChannel = "CALL" | "WHATSAPP" | "EMAIL" | "ALL";
 export type CrmScopeLevel = "ALL" | "TEAM" | "OWN";
+export type ImportDuplicateMode = "SKIP" | "UPDATE";
+
+export interface ImportParseResult {
+  uploadId: string;
+  fileName: string;
+  fileType: "CSV" | "XLSX";
+  totalRows: number;
+  headers: string[];
+  suggestedMapping: Record<string, string>;
+  sampleRows: string[][];
+  mappableFields: string[];
+}
+
+export interface ImportPreviewResult {
+  totalRows: number;
+  validNewCount: number;
+  duplicateCount: number;
+  errorCount: number;
+  duplicateMode: ImportDuplicateMode;
+  previewRows: Array<{
+    rowNumber: number;
+    fullName: string;
+    email: string | null;
+    phone: string | null;
+    city: string | null;
+    service: string | null;
+    action: "CREATE" | "SKIP" | "UPDATE" | "ERROR";
+    reason: string | null;
+  }>;
+  previewErrors: Array<{
+    rowNumber: number;
+    fullName: string;
+    reason: string;
+  }>;
+}
+
+export interface ImportConfirmResult {
+  logId: string;
+  fileName: string;
+  fileType: "CSV" | "XLSX";
+  duplicateMode: ImportDuplicateMode;
+  totalRows: number;
+  importedCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  errorCount: number;
+  hasErrorReport: boolean;
+  durationMs: number;
+}
+
+export interface ImportLogRow {
+  id: string;
+  fileName: string;
+  fileType: "CSV" | "XLSX";
+  duplicateMode: ImportDuplicateMode;
+  totalRows: number;
+  importedCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  errorCount: number;
+  status: "COMPLETED" | "FAILED";
+  importedBy: { id: string; name: string } | null;
+  createdAt: string;
+}
 
 export interface VerticalTerminology {
   leads: string;
@@ -373,6 +437,50 @@ export const crmService = {
   },
   async deleteLead(id: string): Promise<void> {
     await apiClient.delete(`/crm/leads/${encodeURIComponent(id)}`);
+  },
+
+  // Lead Import (CSV / XLSX)
+  async downloadImportTemplate(format: "csv" | "xlsx"): Promise<Blob> {
+    const res = await apiClient.get("/crm/leads/import/template", {
+      params: { format },
+      responseType: "blob",
+    });
+    return res.data;
+  },
+  async parseLeadImport(file: File): Promise<ImportParseResult> {
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await apiClient.post("/crm/leads/import/parse", fd, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return res.data.data;
+  },
+  async previewLeadImport(payload: {
+    uploadId: string;
+    mapping: Record<string, string>;
+    duplicateMode: ImportDuplicateMode;
+  }): Promise<ImportPreviewResult> {
+    const res = await apiClient.post("/crm/leads/import/preview", payload);
+    return res.data.data;
+  },
+  async confirmLeadImport(payload: {
+    uploadId: string;
+    mapping: Record<string, string>;
+    duplicateMode: ImportDuplicateMode;
+  }): Promise<ImportConfirmResult> {
+    const res = await apiClient.post("/crm/leads/import/confirm", payload);
+    return res.data.data;
+  },
+  async downloadImportErrorReport(logId: string): Promise<Blob> {
+    const res = await apiClient.get(
+      `/crm/leads/import/error-report/${encodeURIComponent(logId)}`,
+      { responseType: "blob" },
+    );
+    return res.data;
+  },
+  async listImportLogs(): Promise<ImportLogRow[]> {
+    const res = await apiClient.get("/crm/leads/import/logs");
+    return res.data?.data ?? [];
   },
 
   // Companies

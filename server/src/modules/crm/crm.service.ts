@@ -7,6 +7,7 @@ import {
   eq,
   inArray,
   like,
+  ne,
   or,
   sql,
   type SQL,
@@ -426,6 +427,78 @@ function parseJsonObject<T>(val: unknown): T | null {
   return null;
 }
 
+async function checkDuplicateLead(
+  actor: CrmActor,
+  emailNorm: string | null,
+  phoneDigits: string | null,
+  excludeLeadId?: string,
+) {
+  const matchClauses: SQL[] = [];
+  if (emailNorm) matchClauses.push(eq(leads.emailNorm, emailNorm));
+  if (phoneDigits) matchClauses.push(eq(leads.phoneDigits, phoneDigits));
+  if (matchClauses.length === 0) return;
+
+  const conds: SQL[] = [
+    eq(leads.workspaceId, actor.workspaceId),
+    or(...matchClauses)!,
+  ];
+  if (excludeLeadId) conds.push(ne(leads.id, excludeLeadId));
+
+  const [match] = await db
+    .select({
+      id: leads.id,
+      fullName: leads.fullName,
+      email: leads.email,
+      emailNorm: leads.emailNorm,
+      phone: leads.phone,
+      phoneDigits: leads.phoneDigits,
+      status: leads.status,
+      ownerId: leads.ownerId,
+    })
+    .from(leads)
+    .where(and(...conds))
+    .limit(1);
+
+  if (!match) return;
+
+  const matchedBy: string[] = [];
+  if (emailNorm && match.emailNorm === emailNorm) matchedBy.push("email");
+  if (phoneDigits && match.phoneDigits === phoneDigits) matchedBy.push("phone");
+
+  // Privacy guard: NEVER reveal another user's record details if caller cannot view it!
+  const { ownerIds } = await getAllowedOwnerIds(actor);
+  const canViewMatch = isOwnerInScope(match.ownerId, ownerIds);
+
+  if (canViewMatch) {
+    throw new AppError(
+      `A lead with this ${matchedBy.join(" and ")} already exists ("${match.fullName}").`,
+      409,
+      "DUPLICATE_LEAD",
+      {
+        matchedBy,
+        match: {
+          id: match.id,
+          fullName: match.fullName,
+          email: match.email,
+          phone: match.phone,
+          status: match.status,
+          ownerId: match.ownerId,
+        },
+      },
+    );
+  }
+
+  throw new AppError(
+    `A lead with this ${matchedBy.join(" and ")} already exists in this workspace.`,
+    409,
+    "DUPLICATE_LEAD",
+    {
+      matchedBy,
+      match: null,
+    },
+  );
+}
+
 export class CrmService {
   // ==================== WORKSPACE VERTICAL SETUP ====================
   async getWorkspaceSetup(workspaceId: string) {
@@ -692,6 +765,10 @@ export class CrmService {
 
   async createLead(actor: CrmActor, data: any) {
     await assertOwnerInActorScope(actor, data.ownerId);
+    const emailNorm = normalizeEmail(data.email);
+    const phoneDigits = normalizePhoneDigits(data.phone);
+    await checkDuplicateLead(actor, emailNorm, phoneDigits);
+
     const id = uuidv4();
     const hasConsentUpdate =
       data.consentStatus !== undefined ||
@@ -705,9 +782,9 @@ export class CrmService {
       fullName: data.fullName,
       companyName: data.companyName ?? null,
       email: data.email ?? null,
-      emailNorm: normalizeEmail(data.email),
+      emailNorm,
       phone: data.phone ?? null,
-      phoneDigits: normalizePhoneDigits(data.phone),
+      phoneDigits,
       city: data.city ?? null,
       service: data.service ?? null,
       budget: toDecimalString(data.budget),
@@ -741,6 +818,23 @@ export class CrmService {
     const existing = await this.getLeadById(actor, id);
     if (data.ownerId !== undefined) {
       await assertOwnerInActorScope(actor, data.ownerId);
+    }
+
+    const nextEmailNorm =
+      data.email !== undefined ? normalizeEmail(data.email) : undefined;
+    const nextPhoneDigits =
+      data.phone !== undefined ? normalizePhoneDigits(data.phone) : undefined;
+    const emailChanging =
+      nextEmailNorm !== undefined && nextEmailNorm !== existing.emailNorm;
+    const phoneChanging =
+      nextPhoneDigits !== undefined && nextPhoneDigits !== existing.phoneDigits;
+    if (emailChanging || phoneChanging) {
+      await checkDuplicateLead(
+        actor,
+        emailChanging ? nextEmailNorm : null,
+        phoneChanging ? nextPhoneDigits : null,
+        id,
+      );
     }
 
     const patch: Record<string, any> = {};

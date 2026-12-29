@@ -1608,6 +1608,47 @@ export const crmConsentLogs = mysqlTable(
   ],
 );
 
+export const crmImportLogs = mysqlTable(
+  "crm_import_logs",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+    userId: varchar("user_id", { length: 36 }),
+    fileName: varchar("file_name", { length: 255 }).notNull(),
+    fileType: mysqlEnum("file_type", ["CSV", "XLSX"]).notNull(),
+    duplicateMode: mysqlEnum("duplicate_mode", ["SKIP", "UPDATE"])
+      .default("SKIP")
+      .notNull(),
+    totalRows: int("total_rows").default(0).notNull(),
+    importedCount: int("imported_count").default(0).notNull(),
+    updatedCount: int("updated_count").default(0).notNull(),
+    skippedCount: int("skipped_count").default(0).notNull(),
+    errorCount: int("error_count").default(0).notNull(),
+    status: mysqlEnum("status", ["COMPLETED", "FAILED"])
+      .default("COMPLETED")
+      .notNull(),
+    createdAt: timestamp("created_at", { mode: "date" })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("idx_crm_import_logs_ws_created").on(
+      table.workspaceId,
+      table.createdAt,
+    ),
+    foreignKey({
+      name: "fk_crm_import_logs_ws",
+      columns: [table.workspaceId],
+      foreignColumns: [workspaces.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "fk_crm_import_logs_user",
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
+  ],
+);
+
 export const companiesRelations = relations(companies, ({ one, many }) => ({
   workspace: one(workspaces, {
     fields: [companies.workspaceId],

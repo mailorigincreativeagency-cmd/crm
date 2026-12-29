@@ -5,6 +5,7 @@ import {
   Pencil,
   Plus,
   Trash2,
+  Upload,
   UserPlus,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -66,7 +67,9 @@ import {
   formatShortDate,
 } from "./crmUi";
 import { CrmDndBadges } from "./CrmConsentPanel";
+import { LeadImportDialog } from "./LeadImportDialog";
 import { useCrmConfig } from "@/hooks/useCrmConfig";
+import { useAuthStore } from "@/stores";
 
 export interface LeadFormState {
   fullName: string;
@@ -383,9 +386,16 @@ export default function LeadsPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<Lead | null>(null);
   const [deleting, setDeleting] = useState<Lead | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+
+  const user = useAuthStore((s) => s.user);
+  const canImport =
+    user?.role === "Admin" ||
+    user?.role === "Manager" ||
+    Boolean(user?.permissions?.includes("crm_scope_all"));
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -469,17 +479,30 @@ export default function LeadsPage() {
         badge={total}
         description="Track inbound and outbound prospects before converting them into accounts."
         actions={
-          <Button
-            type="button"
-            onClick={() => {
-              setEditing(null);
-              setDialogOpen(true);
-            }}
-            className="min-h-[44px] w-full cursor-pointer gap-1.5 sm:min-h-[38px] sm:w-auto"
-          >
-            <Plus className="h-4 w-4" />
-            New Lead
-          </Button>
+          <>
+            {canImport && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setImportOpen(true)}
+                className="min-h-[44px] flex-1 cursor-pointer gap-1.5 sm:min-h-[38px] sm:flex-none"
+              >
+                <Upload className="h-4 w-4" />
+                Import
+              </Button>
+            )}
+            <Button
+              type="button"
+              onClick={() => {
+                setEditing(null);
+                setDialogOpen(true);
+              }}
+              className="min-h-[44px] flex-1 cursor-pointer gap-1.5 sm:min-h-[38px] sm:flex-none"
+            >
+              <Plus className="h-4 w-4" />
+              New Lead
+            </Button>
+          </>
         }
       />
 
@@ -775,6 +798,12 @@ export default function LeadsPage() {
           </>
         )}
       </SurfaceCard>
+
+      <LeadImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onImported={load}
+      />
 
       <LeadFormDialog
         open={dialogOpen}

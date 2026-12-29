@@ -1,4 +1,5 @@
 import { Router, Request, Response, NextFunction } from "express";
+import multer from "multer";
 import {
   authenticate,
   requireInternalUser,
@@ -13,6 +14,12 @@ import {
   type CrmActivityEntityType,
   type CrmConsentEntityType,
 } from "./crm.service";
+import {
+  crmImportService,
+  MAX_IMPORT_FILE_BYTES,
+  type ColumnMapping,
+  type ImportDuplicateMode,
+} from "./crm-import.service";
 import {
   convertLeadSchema,
   createCompanySchema,
@@ -111,6 +118,27 @@ function assertSetupAdmin(req: Request) {
   }
 }
 
+function assertLeadImportAllowed(req: Request) {
+  const role = req.user?.role;
+  const perms = req.user?.permissions ?? [];
+  const allowed =
+    isAdminRoleName(role) ||
+    role === "Manager" ||
+    perms.includes("crm_scope_all");
+  if (!allowed) {
+    throw new AppError(
+      "Only an Admin or Manager can import leads.",
+      403,
+      "IMPORT_FORBIDDEN",
+    );
+  }
+}
+
+const importUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_IMPORT_FILE_BYTES, files: 1 },
+});
+
 // ==================== VERTICAL SETUP ====================
 router.get(
   "/setup",
@@ -170,6 +198,164 @@ router.get(
 // ==================== LEADS ====================
 const leadsRouter = Router();
 leadsRouter.use(requirePermission("crm_leads"));
+
+// Lead Import routes (MUST be registered before /:id)
+const importRouter = Router();
+importRouter.use((req: Request, _res: Response, next: NextFunction) => {
+  try {
+    assertLeadImportAllowed(req);
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
+
+importRouter.get(
+  "/template",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const fmt =
+        String(req.query.format || "csv").toLowerCase() === "xlsx"
+          ? "xlsx"
+          : "csv";
+      const file = await crmImportService.generateTemplate(fmt);
+      res.setHeader("Content-Type", file.contentType);
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${file.fileName}"`,
+      );
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.send(file.buffer);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+importRouter.post(
+  "/parse",
+  (req: Request, res: Response, next: NextFunction) => {
+    importUpload.single("file")(req, res, (err: any) => {
+      if (err) {
+        if (err.code === "LIMIT_FILE_SIZE") {
+          return next(
+            new AppError(
+              "File exceeds the 5 MB upload limit.",
+              400,
+              "FILE_TOO_LARGE",
+            ),
+          );
+        }
+        return next(
+          new AppError(err.message || "File upload failed.", 400, "UPLOAD_ERROR"),
+        );
+      }
+      next();
+    });
+  },
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!req.file) {
+        throw new AppError("Please upload a .csv or .xlsx file.", 400, "NO_FILE");
+      }
+      const data = await crmImportService.parseUpload(
+        actorFromReq(req),
+        req.file.buffer,
+        req.file.originalname || "leads.csv",
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+importRouter.post(
+  "/preview",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const uploadId = String(req.body?.uploadId || "").trim();
+      const mapping = (req.body?.mapping || {}) as ColumnMapping;
+      const mode: ImportDuplicateMode =
+        String(req.body?.duplicateMode || "SKIP").toUpperCase() === "UPDATE"
+          ? "UPDATE"
+          : "SKIP";
+      if (!uploadId) {
+        throw new AppError("uploadId is required.", 400, "VALIDATION_ERROR");
+      }
+      const data = await crmImportService.previewImport(
+        actorFromReq(req),
+        uploadId,
+        mapping,
+        mode,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+importRouter.post(
+  "/confirm",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const uploadId = String(req.body?.uploadId || "").trim();
+      const mapping = (req.body?.mapping || {}) as ColumnMapping;
+      const mode: ImportDuplicateMode =
+        String(req.body?.duplicateMode || "SKIP").toUpperCase() === "UPDATE"
+          ? "UPDATE"
+          : "SKIP";
+      if (!uploadId) {
+        throw new AppError("uploadId is required.", 400, "VALIDATION_ERROR");
+      }
+      const data = await crmImportService.confirmImport(
+        actorFromReq(req),
+        uploadId,
+        mapping,
+        mode,
+      );
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+importRouter.get(
+  "/error-report/:logId",
+  (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const report = crmImportService.getErrorReport(
+        req.user!.workspaceId,
+        String(req.params.logId),
+      );
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${report.fileName}"`,
+      );
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.send(report.csv);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+importRouter.get(
+  "/logs",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await crmImportService.listImportLogs(req.user!.workspaceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+leadsRouter.use("/import", importRouter);
 
 leadsRouter.get("/", async (req: Request, res: Response, next: NextFunction) => {
   try {
