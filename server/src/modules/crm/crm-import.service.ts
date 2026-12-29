@@ -2,13 +2,25 @@ import { v4 as uuidv4 } from "uuid";
 import { parse as parseCsv } from "csv-parse/sync";
 import { readSheet } from "read-excel-file/node";
 import writeXlsxFile from "write-excel-file/node";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import { db } from "../../db/drizzle";
-import { crmImportLogs, leads, users } from "../../db/schema";
+import {
+  crmAssignmentLogs,
+  crmImportLogs,
+  crmImportSessions,
+  leads,
+  users,
+} from "../../db/schema";
 import { AppError } from "../../utils/AppError";
 import { ActivityService } from "../activity/activity.service";
-import { LEAD_SOURCES, LEAD_STATUSES } from "./crm.validation";
+import { LEAD_SOURCES } from "./crm.validation";
 import { normalizeEmail, normalizePhoneDigits } from "./crm.verticals";
+import {
+  crmPhase1BService,
+  validateCustomFieldValues,
+  type CustomFieldRow,
+  type LeadStageRow,
+} from "./crm-phase1b.service";
 import type { CrmActor } from "./crm.service";
 
 const activityService = new ActivityService();
@@ -18,7 +30,6 @@ export const MAX_IMPORT_ROWS = 10000;
 const BATCH_SIZE = 250;
 const LOOKUP_CHUNK_SIZE = 500;
 const SESSION_TTL_MS = 15 * 60 * 1000;
-const MAX_UPLOAD_SESSIONS = 10;
 
 export type ImportDuplicateMode = "SKIP" | "UPDATE";
 export type ImportFileType = "CSV" | "XLSX";
@@ -36,38 +47,17 @@ export const MAPPABLE_LEAD_FIELDS = [
   "notes",
 ] as const;
 
-export type MappableLeadField = (typeof MAPPABLE_LEAD_FIELDS)[number];
-export type ColumnMapping = Partial<Record<MappableLeadField, string>>;
+export type ColumnMapping = Record<string, string | undefined>;
 
-interface UploadSession {
-  id: string;
-  workspaceId: string;
-  userId: string;
-  fileName: string;
-  fileType: ImportFileType;
-  headers: string[];
-  rows: string[][];
-  expiresAt: number;
-}
-
-interface ErrorReportEntry {
-  csv: string;
-  fileName: string;
-  workspaceId: string;
-  expiresAt: number;
-}
-
-const uploadSessions = new Map<string, UploadSession>();
-const errorReports = new Map<string, ErrorReportEntry>();
-
-function pruneExpired() {
-  const now = Date.now();
-  for (const [k, v] of uploadSessions.entries()) {
-    if (v.expiresAt <= now) uploadSessions.delete(k);
-  }
-  for (const [k, v] of errorReports.entries()) {
-    if (v.expiresAt <= now) errorReports.delete(k);
-  }
+async function pruneExpiredInDb() {
+  const now = new Date();
+  await db
+    .delete(crmImportSessions)
+    .where(lt(crmImportSessions.expiresAt, now));
+  await db
+    .update(crmImportLogs)
+    .set({ errorReportCsv: null, errorReportExpiresAt: null })
+    .where(lt(crmImportLogs.errorReportExpiresAt, now));
 }
 
 /**
@@ -107,7 +97,7 @@ function detectFileType(fileName: string): ImportFileType {
   );
 }
 
-const HEADER_ALIASES: Record<MappableLeadField, string[]> = {
+const HEADER_ALIASES: Record<string, string[]> = {
   fullName: ["fullname", "full name", "name", "student name", "lead name", "contact name", "prospect"],
   companyName: ["companyname", "company name", "company", "organization", "organisation", "institution", "school", "college"],
   email: ["email", "email address", "e-mail", "mail"],
@@ -120,7 +110,10 @@ const HEADER_ALIASES: Record<MappableLeadField, string[]> = {
   notes: ["notes", "note", "comments", "comment", "remarks", "description"],
 };
 
-export function suggestColumnMapping(headers: string[]): ColumnMapping {
+export function suggestColumnMapping(
+  headers: string[],
+  customFields: CustomFieldRow[] = [],
+): ColumnMapping {
   const mapping: ColumnMapping = {};
   const normalized = headers.map((h) => ({
     raw: h,
@@ -130,10 +123,19 @@ export function suggestColumnMapping(headers: string[]): ColumnMapping {
   for (const field of MAPPABLE_LEAD_FIELDS) {
     const aliases = HEADER_ALIASES[field];
     const exact = normalized.find((h) => aliases.includes(h.norm));
-    if (exact) {
-      mapping[field] = exact.raw;
-    }
+    if (exact) mapping[field] = exact.raw;
   }
+
+  for (const cf of customFields) {
+    if (!cf.isActive) continue;
+    const labelNorm = cf.label.trim().toLowerCase().replace(/[_-]+/g, " ");
+    const keyNorm = cf.fieldKey.trim().toLowerCase().replace(/[_-]+/g, " ");
+    const match = normalized.find(
+      (h) => h.norm === labelNorm || h.norm === keyNorm,
+    );
+    if (match) mapping[`cf:${cf.fieldKey}`] = match.raw;
+  }
+
   return mapping;
 }
 
@@ -163,7 +165,6 @@ async function parseUploadedFile(
 
   if (fileType === "CSV") {
     let text = buffer.toString("utf8");
-    // Strip UTF-8 BOM if present
     if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
     try {
       const parsed = parseCsv(text, {
@@ -222,7 +223,7 @@ async function parseUploadedFile(
 }
 
 interface NormalizedRowData {
-  rowNumber: number; // 1-based Excel/CSV row (header = row 1, first data = row 2)
+  rowNumber: number;
   fullName: string;
   companyName: string | null;
   email: string | null;
@@ -233,23 +234,25 @@ interface NormalizedRowData {
   service: string | null;
   budget: string | null;
   source: (typeof LEAD_SOURCES)[number] | null;
-  status: (typeof LEAD_STATUSES)[number] | null;
+  status: string | null;
+  customFields: Record<string, string | number | null>;
   notes: string | null;
   errors: string[];
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SOURCE_SET = new Set<string>(LEAD_SOURCES);
-const STATUS_SET = new Set<string>(LEAD_STATUSES);
 
 function mapAndValidateRow(
   rawRow: string[],
   rowNumber: number,
   headerIdx: Map<string, number>,
   mapping: ColumnMapping,
+  stages: LeadStageRow[],
+  customFields: CustomFieldRow[],
 ): NormalizedRowData {
-  const get = (field: MappableLeadField): string => {
-    const colName = mapping[field];
+  const get = (fieldKey: string): string => {
+    const colName = mapping[fieldKey];
     if (!colName) return "";
     const idx = headerIdx.get(colName);
     if (idx === undefined) return "";
@@ -258,9 +261,7 @@ function mapAndValidateRow(
 
   const errors: string[] = [];
   const fullName = get("fullName").slice(0, 150);
-  if (!fullName) {
-    errors.push("Full name is required");
-  }
+  if (!fullName) errors.push("Full name is required");
 
   const rawEmail = get("email");
   let email: string | null = null;
@@ -311,15 +312,32 @@ function mapAndValidateRow(
     }
   }
 
-  const rawStatus = get("status").toUpperCase();
-  let status: (typeof LEAD_STATUSES)[number] | null = null;
+  const rawStatus = get("status");
+  let status: string | null = null;
   if (rawStatus) {
-    if (STATUS_SET.has(rawStatus)) {
-      status = rawStatus as (typeof LEAD_STATUSES)[number];
+    const match = stages.find(
+      (s) =>
+        s.slug.toLowerCase() === rawStatus.toLowerCase() ||
+        s.label.toLowerCase() === rawStatus.toLowerCase(),
+    );
+    if (match) {
+      status = match.slug;
     } else {
       errors.push(`Invalid status "${rawStatus}"`);
     }
   }
+
+  // Custom fields (cf:<key>)
+  const rawCustom: Record<string, unknown> = {};
+  for (const cf of customFields) {
+    if (!cf.isActive) continue;
+    const val = get(`cf:${cf.fieldKey}`);
+    if (val !== "") rawCustom[cf.fieldKey] = val;
+  }
+  const cfResult = validateCustomFieldValues(customFields, rawCustom, {
+    enforceRequired: false,
+  });
+  errors.push(...cfResult.errors);
 
   return {
     rowNumber,
@@ -334,6 +352,7 @@ function mapAndValidateRow(
     budget,
     source,
     status,
+    customFields: cfResult.values,
     notes: get("notes") ? get("notes").slice(0, 10000) : null,
     errors,
   };
@@ -351,17 +370,15 @@ interface ExistingLeadSnapshot {
   service: string | null;
   budget: string | null;
   source: (typeof LEAD_SOURCES)[number];
-  status: (typeof LEAD_STATUSES)[number];
+  status: string;
+  customFieldsJson: unknown;
   notes: string | null;
 }
 
 async function loadExistingDuplicatesMap(
   workspaceId: string,
   parsedRows: NormalizedRowData[],
-): Promise<{
-  byEmail: Map<string, ExistingLeadSnapshot>;
-  byPhone: Map<string, ExistingLeadSnapshot>;
-}> {
+) {
   const emailSet = new Set<string>();
   const phoneSet = new Set<string>();
   for (const r of parsedRows) {
@@ -386,6 +403,7 @@ async function loadExistingDuplicatesMap(
     budget: leads.budget,
     source: leads.source,
     status: leads.status,
+    customFieldsJson: leads.customFieldsJson,
     notes: leads.notes,
   };
 
@@ -395,16 +413,10 @@ async function loadExistingDuplicatesMap(
     const rows = await db
       .select(selectCols)
       .from(leads)
-      .where(
-        and(eq(leads.workspaceId, workspaceId), inArray(leads.emailNorm, chunk)),
-      );
+      .where(and(eq(leads.workspaceId, workspaceId), inArray(leads.emailNorm, chunk)));
     for (const row of rows) {
-      if (row.emailNorm && !byEmail.has(row.emailNorm)) {
-        byEmail.set(row.emailNorm, row);
-      }
-      if (row.phoneDigits && !byPhone.has(row.phoneDigits)) {
-        byPhone.set(row.phoneDigits, row);
-      }
+      if (row.emailNorm && !byEmail.has(row.emailNorm)) byEmail.set(row.emailNorm, row);
+      if (row.phoneDigits && !byPhone.has(row.phoneDigits)) byPhone.set(row.phoneDigits, row);
     }
   }
 
@@ -414,19 +426,10 @@ async function loadExistingDuplicatesMap(
     const rows = await db
       .select(selectCols)
       .from(leads)
-      .where(
-        and(
-          eq(leads.workspaceId, workspaceId),
-          inArray(leads.phoneDigits, chunk),
-        ),
-      );
+      .where(and(eq(leads.workspaceId, workspaceId), inArray(leads.phoneDigits, chunk)));
     for (const row of rows) {
-      if (row.phoneDigits && !byPhone.has(row.phoneDigits)) {
-        byPhone.set(row.phoneDigits, row);
-      }
-      if (row.emailNorm && !byEmail.has(row.emailNorm)) {
-        byEmail.set(row.emailNorm, row);
-      }
+      if (row.phoneDigits && !byPhone.has(row.phoneDigits)) byPhone.set(row.phoneDigits, row);
+      if (row.emailNorm && !byEmail.has(row.emailNorm)) byEmail.set(row.emailNorm, row);
     }
   }
 
@@ -449,21 +452,44 @@ function buildErrorCsv(
   return [header, ...lines].join("\r\n") + "\r\n";
 }
 
-function getSession(actor: CrmActor, uploadId: string): UploadSession {
-  pruneExpired();
-  const s = uploadSessions.get(uploadId);
-  if (
-    !s ||
-    s.workspaceId !== actor.workspaceId ||
-    s.userId !== actor.id
-  ) {
+function parseJson<T>(val: unknown, fallback: T): T {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val !== "string") return val as T;
+  try {
+    return JSON.parse(val) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+async function getDbSession(actor: CrmActor, uploadId: string) {
+  await pruneExpiredInDb();
+  const [row] = await db
+    .select()
+    .from(crmImportSessions)
+    .where(
+      and(
+        eq(crmImportSessions.id, uploadId),
+        eq(crmImportSessions.workspaceId, actor.workspaceId),
+        eq(crmImportSessions.userId, actor.id),
+      ),
+    )
+    .limit(1);
+
+  if (!row || row.expiresAt.getTime() <= Date.now()) {
     throw new AppError(
       "Upload session expired or not found. Please upload the file again.",
       404,
       "UPLOAD_EXPIRED",
     );
   }
-  return s;
+  return {
+    id: row.id,
+    fileName: row.fileName,
+    fileType: row.fileType as ImportFileType,
+    headers: parseJson<string[]>(row.headersJson, []),
+    rows: parseJson<string[][]>(row.rowsJson, []),
+  };
 }
 
 function assertMappingValid(headers: string[], mapping: ColumnMapping) {
@@ -475,8 +501,7 @@ function assertMappingValid(headers: string[], mapping: ColumnMapping) {
     );
   }
   const headerSet = new Set(headers);
-  for (const field of MAPPABLE_LEAD_FIELDS) {
-    const col = mapping[field];
+  for (const [, col] of Object.entries(mapping)) {
     if (col && !headerSet.has(col)) {
       throw new AppError(
         `Mapped column "${col}" does not exist in the uploaded file.`,
@@ -557,35 +582,41 @@ export class CrmImportService {
   }
 
   async parseUpload(actor: CrmActor, buffer: Buffer, fileName: string) {
-    pruneExpired();
-    if (uploadSessions.size >= MAX_UPLOAD_SESSIONS) {
-      const oldestKey = uploadSessions.keys().next().value;
-      if (oldestKey) uploadSessions.delete(oldestKey);
-    }
-
+    await pruneExpiredInDb();
     const parsed = await parseUploadedFile(buffer, fileName);
+    const customFields = (
+      await crmPhase1BService.listCustomFields(actor.workspaceId)
+    ).filter((f) => f.isActive);
+
     const id = uuidv4();
-    const session: UploadSession = {
+    await db.insert(crmImportSessions).values({
       id,
       workspaceId: actor.workspaceId,
       userId: actor.id,
       fileName: fileName.slice(0, 255),
       fileType: parsed.fileType,
-      headers: parsed.headers,
-      rows: parsed.rows,
-      expiresAt: Date.now() + SESSION_TTL_MS,
-    };
-    uploadSessions.set(id, session);
+      headersJson: parsed.headers,
+      rowsJson: JSON.stringify(parsed.rows),
+      expiresAt: new Date(Date.now() + SESSION_TTL_MS),
+    });
+
+    const mappableFields = [
+      ...MAPPABLE_LEAD_FIELDS,
+      ...customFields.map((cf) => `cf:${cf.fieldKey}`),
+    ];
 
     return {
       uploadId: id,
-      fileName: session.fileName,
-      fileType: session.fileType,
-      totalRows: session.rows.length,
-      headers: session.headers,
-      suggestedMapping: suggestColumnMapping(session.headers),
-      sampleRows: session.rows.slice(0, 5),
-      mappableFields: MAPPABLE_LEAD_FIELDS,
+      fileName: fileName.slice(0, 255),
+      fileType: parsed.fileType,
+      totalRows: parsed.rows.length,
+      headers: parsed.headers,
+      suggestedMapping: suggestColumnMapping(parsed.headers, customFields),
+      sampleRows: parsed.rows.slice(0, 5),
+      mappableFields,
+      customFieldLabels: Object.fromEntries(
+        customFields.map((cf) => [`cf:${cf.fieldKey}`, cf.label]),
+      ),
     };
   }
 
@@ -595,12 +626,17 @@ export class CrmImportService {
     mapping: ColumnMapping,
     duplicateMode: ImportDuplicateMode = "SKIP",
   ) {
-    const session = getSession(actor, uploadId);
+    const session = await getDbSession(actor, uploadId);
     assertMappingValid(session.headers, mapping);
+
+    const [stages, customFields] = await Promise.all([
+      crmPhase1BService.listLeadStages(actor.workspaceId),
+      crmPhase1BService.listCustomFields(actor.workspaceId),
+    ]);
 
     const headerIdx = new Map(session.headers.map((h, i) => [h, i]));
     const mappedRows = session.rows.map((raw, i) =>
-      mapAndValidateRow(raw, i + 2, headerIdx, mapping),
+      mapAndValidateRow(raw, i + 2, headerIdx, mapping, stages, customFields),
     );
 
     const { byEmail, byPhone } = await loadExistingDuplicatesMap(
@@ -610,7 +646,6 @@ export class CrmImportService {
 
     const seenEmail = new Set<string>();
     const seenPhone = new Set<string>();
-
     let validNewCount = 0;
     let duplicateCount = 0;
     let errorCount = 0;
@@ -625,7 +660,6 @@ export class CrmImportService {
       action: "CREATE" | "SKIP" | "UPDATE" | "ERROR";
       reason: string | null;
     }> = [];
-
     const previewErrors: Array<{
       rowNumber: number;
       fullName: string;
@@ -701,12 +735,20 @@ export class CrmImportService {
     duplicateMode: ImportDuplicateMode = "SKIP",
   ) {
     const startedAt = Date.now();
-    const session = getSession(actor, uploadId);
+    const session = await getDbSession(actor, uploadId);
     assertMappingValid(session.headers, mapping);
+
+    const [stages, customFields, assignRules, activeUserIds] = await Promise.all([
+      crmPhase1BService.listLeadStages(actor.workspaceId),
+      crmPhase1BService.listCustomFields(actor.workspaceId),
+      crmPhase1BService.listAssignmentRules(actor.workspaceId),
+      crmPhase1BService.getActiveInternalUserIds(actor.workspaceId),
+    ]);
+    const preloadedRules = { rules: assignRules, activeUserIds };
 
     const headerIdx = new Map(session.headers.map((h, i) => [h, i]));
     const mappedRows = session.rows.map((raw, i) =>
-      mapAndValidateRow(raw, i + 2, headerIdx, mapping),
+      mapAndValidateRow(raw, i + 2, headerIdx, mapping, stages, customFields),
     );
 
     const { byEmail, byPhone } = await loadExistingDuplicatesMap(
@@ -727,11 +769,13 @@ export class CrmImportService {
     }> = [];
 
     const now = new Date();
+    const defaultStage = stages.find((s) => s.isDefault)?.slug || "NEW";
 
     for (let i = 0; i < mappedRows.length; i += BATCH_SIZE) {
       const batch = mappedRows.slice(i, i + BATCH_SIZE);
       const toInsert: Array<typeof leads.$inferInsert> = [];
       const toUpdate: Array<{ id: string; patch: Record<string, any> }> = [];
+      const assignLogsBatch: Array<typeof crmAssignmentLogs.$inferInsert> = [];
 
       for (const r of batch) {
         if (r.errors.length > 0) {
@@ -755,8 +799,6 @@ export class CrmImportService {
             skippedCount++;
             continue;
           }
-          // UPDATE mode: NEVER overwrite existing non-empty values with blanks,
-          // and NEVER touch consent/DND fields automatically!
           const patch: Record<string, any> = {};
           if (r.fullName) patch.fullName = r.fullName;
           if (r.companyName) patch.companyName = r.companyName;
@@ -774,11 +816,14 @@ export class CrmImportService {
           if (r.source) patch.source = r.source;
           if (r.status) patch.status = r.status;
           if (r.notes) patch.notes = r.notes;
+          if (Object.keys(r.customFields).length > 0) {
+            const curCf = parseJson<Record<string, any>>(existing.customFieldsJson, {});
+            patch.customFieldsJson = { ...curCf, ...r.customFields };
+          }
 
           if (Object.keys(patch).length > 0) {
             toUpdate.push({ id: existing.id, patch });
             updatedCount++;
-            // Update in-memory maps so later rows in the same file see fresh values
             Object.assign(existing, patch);
             if (patch.emailNorm) byEmail.set(patch.emailNorm, existing);
             if (patch.phoneDigits) byPhone.set(patch.phoneDigits, existing);
@@ -788,8 +833,34 @@ export class CrmImportService {
           continue;
         }
 
-        // New lead — NEVER set consent automatically!
+        // Round-robin assignment rule (only when rules exist)
+        let ownerId: string | null = actor.id;
+        let assignLog: typeof crmAssignmentLogs.$inferInsert | null = null;
+        if (assignRules.some((rl) => rl.isActive)) {
+          const picked = await crmPhase1BService.pickAssigneeByRules(
+            actor.workspaceId,
+            { source: r.source ?? "OTHER", service: r.service, city: r.city },
+            preloadedRules,
+          );
+          if (picked.matched) {
+            ownerId = picked.assignedToId; // null => unassigned fallback!
+            assignLog = {
+              id: uuidv4(),
+              workspaceId: actor.workspaceId,
+              leadId: null, // filled below
+              ruleId: picked.ruleId,
+              assignedToId: picked.assignedToId,
+              reason: picked.reason.slice(0, 255),
+            };
+          }
+        }
+
         const id = uuidv4();
+        if (assignLog) {
+          assignLog.leadId = id;
+          assignLogsBatch.push(assignLog);
+        }
+
         const insertRow: typeof leads.$inferInsert = {
           id,
           workspaceId: actor.workspaceId,
@@ -803,7 +874,9 @@ export class CrmImportService {
           service: r.service,
           budget: r.budget,
           source: r.source ?? "OTHER",
-          status: r.status ?? "NEW",
+          status: r.status ?? defaultStage,
+          customFieldsJson:
+            Object.keys(r.customFields).length > 0 ? r.customFields : null,
           consentStatus: "UNKNOWN",
           dndCall: false,
           dndWhatsapp: false,
@@ -811,7 +884,7 @@ export class CrmImportService {
           consentUpdatedAt: null,
           consentSource: null,
           notes: r.notes,
-          ownerId: actor.id,
+          ownerId,
           createdById: actor.id,
           createdAt: now,
           updatedAt: now,
@@ -831,7 +904,8 @@ export class CrmImportService {
           service: r.service,
           budget: r.budget,
           source: r.source ?? "OTHER",
-          status: r.status ?? "NEW",
+          status: r.status ?? defaultStage,
+          customFieldsJson: insertRow.customFieldsJson,
           notes: r.notes,
         };
         if (r.emailNorm) byEmail.set(r.emailNorm, snap);
@@ -840,18 +914,16 @@ export class CrmImportService {
 
       if (toInsert.length > 0 || toUpdate.length > 0) {
         await db.transaction(async (tx) => {
-          if (toInsert.length > 0) {
-            await tx.insert(leads).values(toInsert);
+          if (toInsert.length > 0) await tx.insert(leads).values(toInsert);
+          if (assignLogsBatch.length > 0) {
+            await tx.insert(crmAssignmentLogs).values(assignLogsBatch);
           }
           for (const upd of toUpdate) {
             await tx
               .update(leads)
               .set(upd.patch)
               .where(
-                and(
-                  eq(leads.workspaceId, actor.workspaceId),
-                  eq(leads.id, upd.id),
-                ),
+                and(eq(leads.workspaceId, actor.workspaceId), eq(leads.id, upd.id)),
               );
           }
         });
@@ -859,6 +931,12 @@ export class CrmImportService {
     }
 
     const logId = uuidv4();
+    const hasErrorReport = errorEntries.length > 0;
+    const errorReportCsv = hasErrorReport ? buildErrorCsv(errorEntries) : null;
+    const errorReportExpiresAt = hasErrorReport
+      ? new Date(Date.now() + SESSION_TTL_MS)
+      : null;
+
     await db.insert(crmImportLogs).values({
       id: logId,
       workspaceId: actor.workspaceId,
@@ -872,6 +950,8 @@ export class CrmImportService {
       skippedCount,
       errorCount,
       status: "COMPLETED",
+      errorReportCsv,
+      errorReportExpiresAt,
       createdAt: new Date(),
     });
 
@@ -894,19 +974,10 @@ export class CrmImportService {
       ipAddress: actor.ipAddress,
     });
 
-    // Clean up upload session immediately after confirm
-    uploadSessions.delete(uploadId);
-
-    let hasErrorReport = false;
-    if (errorEntries.length > 0) {
-      hasErrorReport = true;
-      errorReports.set(logId, {
-        csv: buildErrorCsv(errorEntries),
-        fileName: `lead-import-errors-${logId.slice(0, 8)}.csv`,
-        workspaceId: actor.workspaceId,
-        expiresAt: Date.now() + SESSION_TTL_MS,
-      });
-    }
+    // Clean up DB upload session immediately after confirm
+    await db
+      .delete(crmImportSessions)
+      .where(eq(crmImportSessions.id, uploadId));
 
     return {
       logId,
@@ -923,17 +994,39 @@ export class CrmImportService {
     };
   }
 
-  getErrorReport(workspaceId: string, logId: string) {
-    pruneExpired();
-    const report = errorReports.get(logId);
-    if (!report || report.workspaceId !== workspaceId) {
+  async getErrorReport(workspaceId: string, logId: string) {
+    await pruneExpiredInDb();
+    const [row] = await db
+      .select({
+        id: crmImportLogs.id,
+        errorReportCsv: crmImportLogs.errorReportCsv,
+        errorReportExpiresAt: crmImportLogs.errorReportExpiresAt,
+      })
+      .from(crmImportLogs)
+      .where(
+        and(
+          eq(crmImportLogs.id, logId),
+          eq(crmImportLogs.workspaceId, workspaceId),
+        ),
+      )
+      .limit(1);
+
+    if (
+      !row ||
+      !row.errorReportCsv ||
+      (row.errorReportExpiresAt && row.errorReportExpiresAt.getTime() <= Date.now())
+    ) {
       throw new AppError(
         "Error report not found or expired.",
         404,
         "ERROR_REPORT_NOT_FOUND",
       );
     }
-    return report;
+
+    return {
+      csv: row.errorReportCsv,
+      fileName: `lead-import-errors-${logId.slice(0, 8)}.csv`,
+    };
   }
 
   async listImportLogs(workspaceId: string) {

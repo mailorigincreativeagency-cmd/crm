@@ -1435,15 +1435,8 @@ export const leads = mysqlTable(
     ])
       .default("OTHER")
       .notNull(),
-    status: mysqlEnum("status", [
-      "NEW",
-      "CONTACTED",
-      "QUALIFIED",
-      "UNQUALIFIED",
-      "CONVERTED",
-    ])
-      .default("NEW")
-      .notNull(),
+    status: varchar("status", { length: 64 }).default("NEW").notNull(),
+    customFieldsJson: json("custom_fields_json"),
     consentStatus: mysqlEnum("consent_status", [
       "UNKNOWN",
       "GRANTED",
@@ -1627,6 +1620,8 @@ export const crmImportLogs = mysqlTable(
     status: mysqlEnum("status", ["COMPLETED", "FAILED"])
       .default("COMPLETED")
       .notNull(),
+    errorReportCsv: text("error_report_csv"),
+    errorReportExpiresAt: timestamp("error_report_expires_at", { mode: "date" }),
     createdAt: timestamp("created_at", { mode: "date" })
       .defaultNow()
       .notNull(),
@@ -1644,6 +1639,213 @@ export const crmImportLogs = mysqlTable(
     foreignKey({
       name: "fk_crm_import_logs_user",
       columns: [table.userId],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
+  ],
+);
+
+export const crmImportSessions = mysqlTable(
+  "crm_import_sessions",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+    userId: varchar("user_id", { length: 36 }).notNull(),
+    fileName: varchar("file_name", { length: 255 }).notNull(),
+    fileType: mysqlEnum("file_type", ["CSV", "XLSX"]).notNull(),
+    headersJson: json("headers_json").notNull(),
+    rowsJson: text("rows_json").notNull(),
+    expiresAt: timestamp("expires_at", { mode: "date" }).notNull(),
+    createdAt: timestamp("created_at", { mode: "date" })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("idx_crm_import_sessions_expires").on(table.expiresAt),
+    index("idx_crm_import_sessions_ws_user").on(
+      table.workspaceId,
+      table.userId,
+    ),
+    foreignKey({
+      name: "fk_crm_import_sessions_ws",
+      columns: [table.workspaceId],
+      foreignColumns: [workspaces.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "fk_crm_import_sessions_user",
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+export const crmAssignmentRules = mysqlTable(
+  "crm_assignment_rules",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+    name: varchar("name", { length: 150 }).notNull(),
+    matchSource: varchar("match_source", { length: 40 }),
+    matchService: varchar("match_service", { length: 150 }),
+    matchCity: varchar("match_city", { length: 120 }),
+    assigneeIdsJson: json("assignee_ids_json").notNull(),
+    cursorIndex: int("cursor_index").default(0).notNull(),
+    priority: int("priority").default(0).notNull(),
+    fallbackUnassigned: boolean("fallback_unassigned").default(true).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdById: varchar("created_by_id", { length: 36 }),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { mode: "date" })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [
+    index("idx_crm_assign_rules_ws_prio").on(table.workspaceId, table.priority),
+    foreignKey({
+      name: "fk_crm_assign_rules_ws",
+      columns: [table.workspaceId],
+      foreignColumns: [workspaces.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "fk_crm_assign_rules_creator",
+      columns: [table.createdById],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
+  ],
+);
+
+export const crmAssignmentLogs = mysqlTable(
+  "crm_assignment_logs",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+    leadId: varchar("lead_id", { length: 36 }),
+    ruleId: varchar("rule_id", { length: 36 }),
+    assignedToId: varchar("assigned_to_id", { length: 36 }),
+    reason: varchar("reason", { length: 255 }),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("idx_crm_assign_logs_ws_created").on(
+      table.workspaceId,
+      table.createdAt,
+    ),
+    foreignKey({
+      name: "fk_crm_assign_logs_ws",
+      columns: [table.workspaceId],
+      foreignColumns: [workspaces.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "fk_crm_assign_logs_lead",
+      columns: [table.leadId],
+      foreignColumns: [leads.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "fk_crm_assign_logs_rule",
+      columns: [table.ruleId],
+      foreignColumns: [crmAssignmentRules.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "fk_crm_assign_logs_user",
+      columns: [table.assignedToId],
+      foreignColumns: [users.id],
+    }).onDelete("set null"),
+  ],
+);
+
+export const crmLeadStages = mysqlTable(
+  "crm_lead_stages",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+    slug: varchar("slug", { length: 64 }).notNull(),
+    label: varchar("label", { length: 100 }).notNull(),
+    color: varchar("color", { length: 20 }),
+    position: int("position").default(0).notNull(),
+    isDefault: boolean("is_default").default(false).notNull(),
+    isConverted: boolean("is_converted").default(false).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { mode: "date" })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [
+    unique("uq_crm_lead_stages_ws_slug").on(table.workspaceId, table.slug),
+    index("idx_crm_lead_stages_ws_pos").on(table.workspaceId, table.position),
+    foreignKey({
+      name: "fk_crm_lead_stages_ws",
+      columns: [table.workspaceId],
+      foreignColumns: [workspaces.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+export const crmCustomFields = mysqlTable(
+  "crm_custom_fields",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+    entityType: mysqlEnum("entity_type", ["LEAD"]).default("LEAD").notNull(),
+    fieldKey: varchar("field_key", { length: 64 }).notNull(),
+    label: varchar("label", { length: 120 }).notNull(),
+    fieldType: mysqlEnum("field_type", [
+      "TEXT",
+      "NUMBER",
+      "DATE",
+      "DROPDOWN",
+    ]).notNull(),
+    optionsJson: json("options_json"),
+    isRequired: boolean("is_required").default(false).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
+    position: int("position").default(0).notNull(),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { mode: "date" })
+      .defaultNow()
+      .onUpdateNow()
+      .notNull(),
+  },
+  (table) => [
+    unique("uq_crm_custom_fields_ws_key").on(
+      table.workspaceId,
+      table.entityType,
+      table.fieldKey,
+    ),
+    index("idx_crm_custom_fields_ws_pos").on(table.workspaceId, table.position),
+    foreignKey({
+      name: "fk_crm_custom_fields_ws",
+      columns: [table.workspaceId],
+      foreignColumns: [workspaces.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+export const crmErasureLogs = mysqlTable(
+  "crm_erasure_logs",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    workspaceId: varchar("workspace_id", { length: 36 }).notNull(),
+    entityType: mysqlEnum("entity_type", ["LEAD", "CONTACT"]).notNull(),
+    entityRefHash: varchar("entity_ref_hash", { length: 64 }).notNull(),
+    actorId: varchar("actor_id", { length: 36 }),
+    reason: varchar("reason", { length: 255 }),
+    summaryJson: json("summary_json"),
+    erasedAt: timestamp("erased_at", { mode: "date" }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("idx_crm_erasure_logs_ws_erased").on(
+      table.workspaceId,
+      table.erasedAt,
+    ),
+    foreignKey({
+      name: "fk_crm_erasure_logs_ws",
+      columns: [table.workspaceId],
+      foreignColumns: [workspaces.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "fk_crm_erasure_logs_actor",
+      columns: [table.actorId],
       foreignColumns: [users.id],
     }).onDelete("set null"),
   ],

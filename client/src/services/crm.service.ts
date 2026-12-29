@@ -31,6 +31,44 @@ export interface ImportParseResult {
   suggestedMapping: Record<string, string>;
   sampleRows: string[][];
   mappableFields: string[];
+  customFieldLabels?: Record<string, string>;
+}
+
+export interface LeadStage {
+  id: string;
+  slug: string;
+  label: string;
+  color: string | null;
+  position: number;
+  isDefault: boolean;
+  isConverted: boolean;
+  isActive: boolean;
+}
+
+export type CustomFieldType = "TEXT" | "NUMBER" | "DATE" | "DROPDOWN";
+
+export interface CustomFieldDef {
+  id: string;
+  fieldKey: string;
+  label: string;
+  fieldType: CustomFieldType;
+  options: string[];
+  isRequired: boolean;
+  isActive: boolean;
+  position: number;
+}
+
+export interface AssignmentRule {
+  id: string;
+  name: string;
+  matchSource: string | null;
+  matchService: string | null;
+  matchCity: string | null;
+  assigneeIds: string[];
+  cursorIndex: number;
+  priority: number;
+  fallbackUnassigned: boolean;
+  isActive: boolean;
 }
 
 export interface ImportPreviewResult {
@@ -179,7 +217,9 @@ export interface Lead {
   service: string | null;
   budget: string | number | null;
   source: LeadSource;
-  status: LeadStatus;
+  status: string;
+  customFieldsJson?: Record<string, string | number | null> | null;
+  customFields?: Record<string, string | number | null> | null;
   consentStatus?: ConsentStatus;
   dndCall?: boolean;
   dndWhatsapp?: boolean;
@@ -404,6 +444,7 @@ export const crmService = {
     ownerId?: string;
     page?: number;
     pageSize?: number;
+    [key: `cf_${string}`]: string | undefined;
   }): Promise<PaginatedResult<Lead>> {
     const res = await apiClient.get("/crm/leads", { params });
     return {
@@ -481,6 +522,112 @@ export const crmService = {
   async listImportLogs(): Promise<ImportLogRow[]> {
     const res = await apiClient.get("/crm/leads/import/logs");
     return res.data?.data ?? [];
+  },
+
+  // Phase 1B: Custom Lead Stages
+  async listLeadStages(): Promise<LeadStage[]> {
+    const res = await apiClient.get("/crm/lead-stages");
+    return res.data?.data ?? [];
+  },
+  async createLeadStage(payload: {
+    label: string;
+    color?: string | null;
+  }): Promise<LeadStage> {
+    const res = await apiClient.post("/crm/lead-stages", payload);
+    return res.data.data;
+  },
+  async updateLeadStage(
+    id: string,
+    payload: Partial<{ label: string; color: string | null; isActive: boolean }>,
+  ): Promise<LeadStage> {
+    const res = await apiClient.put(`/crm/lead-stages/${encodeURIComponent(id)}`, payload);
+    return res.data.data;
+  },
+  async reorderLeadStages(stageIds: string[]): Promise<LeadStage[]> {
+    const res = await apiClient.patch("/crm/lead-stages/reorder", { stageIds });
+    return res.data?.data ?? [];
+  },
+  async deleteLeadStage(id: string, moveTo?: string): Promise<void> {
+    await apiClient.delete(`/crm/lead-stages/${encodeURIComponent(id)}`, {
+      params: moveTo ? { moveTo } : undefined,
+    });
+  },
+
+  // Phase 1B: Custom Lead Fields
+  async listCustomFields(): Promise<CustomFieldDef[]> {
+    const res = await apiClient.get("/crm/custom-fields");
+    return res.data?.data ?? [];
+  },
+  async createCustomField(payload: {
+    label: string;
+    fieldType: CustomFieldType;
+    options?: string[];
+    isRequired?: boolean;
+  }): Promise<CustomFieldDef> {
+    const res = await apiClient.post("/crm/custom-fields", payload);
+    return res.data.data;
+  },
+  async updateCustomField(
+    id: string,
+    payload: Partial<{
+      label: string;
+      options: string[];
+      isRequired: boolean;
+      isActive: boolean;
+    }>,
+  ): Promise<CustomFieldDef> {
+    const res = await apiClient.put(`/crm/custom-fields/${encodeURIComponent(id)}`, payload);
+    return res.data.data;
+  },
+  async deleteCustomField(id: string): Promise<void> {
+    await apiClient.delete(`/crm/custom-fields/${encodeURIComponent(id)}`);
+  },
+
+  // Phase 1B: Round-robin Assignment Rules
+  async listAssignmentRules(): Promise<AssignmentRule[]> {
+    const res = await apiClient.get("/crm/assignment-rules");
+    return res.data?.data ?? [];
+  },
+  async createAssignmentRule(payload: {
+    name: string;
+    matchSource?: string | null;
+    matchService?: string | null;
+    matchCity?: string | null;
+    assigneeIds: string[];
+    priority?: number;
+    isActive?: boolean;
+  }): Promise<AssignmentRule> {
+    const res = await apiClient.post("/crm/assignment-rules", payload);
+    return res.data.data;
+  },
+  async updateAssignmentRule(
+    id: string,
+    payload: Partial<{
+      name: string;
+      matchSource: string | null;
+      matchService: string | null;
+      matchCity: string | null;
+      assigneeIds: string[];
+      priority: number;
+      isActive: boolean;
+    }>,
+  ): Promise<AssignmentRule> {
+    const res = await apiClient.put(`/crm/assignment-rules/${encodeURIComponent(id)}`, payload);
+    return res.data.data;
+  },
+  async deleteAssignmentRule(id: string): Promise<void> {
+    await apiClient.delete(`/crm/assignment-rules/${encodeURIComponent(id)}`);
+  },
+
+  // Phase 1B: Privacy Erasure (Admin only)
+  async erasePerson(payload: {
+    entityType: "LEAD" | "CONTACT";
+    entityId: string;
+    confirm: true;
+    reason?: string | null;
+  }): Promise<{ erasureLogId: string; counts: Record<string, number> }> {
+    const res = await apiClient.post("/crm/privacy/erase", payload);
+    return res.data.data;
   },
 
   // Companies

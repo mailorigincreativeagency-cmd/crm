@@ -37,6 +37,10 @@ import {
   normalizePhoneDigits,
   type VerticalType,
 } from "./crm.verticals";
+import {
+  crmPhase1BService,
+  validateCustomFieldValues,
+} from "./crm-phase1b.service";
 
 const activityService = new ActivityService();
 
@@ -668,6 +672,7 @@ export class CrmService {
       status?: string;
       source?: string;
       ownerId?: string;
+      customFilters?: Record<string, string>;
       page?: unknown;
       pageSize?: unknown;
     },
@@ -716,6 +721,15 @@ export class CrmService {
         );
       }
       conditions.push(or(...searchConds)!);
+    }
+    if (query.customFilters) {
+      for (const [key, val] of Object.entries(query.customFilters)) {
+        if (!val || !/^[a-z0-9_]+$/i.test(key)) continue;
+        const jsonPath = `$.${key}`;
+        conditions.push(
+          sql`LOWER(JSON_UNQUOTE(JSON_EXTRACT(${leads.customFieldsJson}, ${jsonPath}))) = ${val.trim().toLowerCase()}`,
+        );
+      }
     }
 
     const whereClause = and(...conditions);
@@ -769,6 +783,33 @@ export class CrmService {
     const phoneDigits = normalizePhoneDigits(data.phone);
     await checkDuplicateLead(actor, emailNorm, phoneDigits);
 
+    // Validate custom fields if defined
+    const customFieldDefs = await crmPhase1BService.listCustomFields(
+      actor.workspaceId,
+    );
+    const cfValidated = validateCustomFieldValues(
+      customFieldDefs,
+      data.customFields,
+      { enforceRequired: true },
+    );
+    if (cfValidated.errors.length > 0) {
+      throw new AppError(cfValidated.errors[0], 400, "VALIDATION_ERROR");
+    }
+
+    // Apply round-robin assignment rule if ownerId was not explicitly provided
+    let resolvedOwnerId: string | null = data.ownerId ?? actor.id;
+    let assignMeta: { ruleId: string | null; reason: string } | null = null;
+    if (!data.ownerId) {
+      const picked = await crmPhase1BService.pickAssigneeByRules(
+        actor.workspaceId,
+        { source: data.source ?? "OTHER", service: data.service, city: data.city },
+      );
+      if (picked.matched) {
+        resolvedOwnerId = picked.assignedToId; // may be null => unassigned fallback
+        assignMeta = { ruleId: picked.ruleId, reason: picked.reason };
+      }
+    }
+
     const id = uuidv4();
     const hasConsentUpdate =
       data.consentStatus !== undefined ||
@@ -790,6 +831,8 @@ export class CrmService {
       budget: toDecimalString(data.budget),
       source: data.source ?? "OTHER",
       status: data.status ?? "NEW",
+      customFieldsJson:
+        Object.keys(cfValidated.values).length > 0 ? cfValidated.values : null,
       consentStatus: data.consentStatus ?? "UNKNOWN",
       dndCall: Boolean(data.dndCall),
       dndWhatsapp: Boolean(data.dndWhatsapp),
@@ -797,9 +840,19 @@ export class CrmService {
       consentSource: data.consentSource ?? null,
       consentUpdatedAt: hasConsentUpdate ? new Date() : null,
       notes: data.notes ?? null,
-      ownerId: data.ownerId ?? actor.id,
+      ownerId: resolvedOwnerId,
       createdById: actor.id,
     });
+
+    if (assignMeta) {
+      await crmPhase1BService.logAssignment(
+        actor.workspaceId,
+        id,
+        assignMeta.ruleId,
+        resolvedOwnerId,
+        assignMeta.reason,
+      );
+    }
 
     await activityService.logActivity({
       userId: actor.id,
@@ -810,6 +863,17 @@ export class CrmService {
       entityId: id,
       ipAddress: actor.ipAddress,
     });
+
+    // If round-robin assigned the lead to someone else and actor cannot view it,
+    // return minimal record to avoid throwing 404 right after creation.
+    if (resolvedOwnerId !== actor.id) {
+      const [created] = await db
+        .select()
+        .from(leads)
+        .where(eq(leads.id, id))
+        .limit(1);
+      return created;
+    }
 
     return this.getLeadById(actor, id);
   }
@@ -862,6 +926,23 @@ export class CrmService {
       patch.phoneDigits = normalizePhoneDigits(data.phone);
     }
     if (data.budget !== undefined) patch.budget = toDecimalString(data.budget);
+    if (data.customFields !== undefined) {
+      const customFieldDefs = await crmPhase1BService.listCustomFields(
+        actor.workspaceId,
+      );
+      const existingCf = parseJsonObject<Record<string, unknown>>(
+        existing.customFieldsJson,
+      ) ?? {};
+      const merged = { ...existingCf, ...(data.customFields || {}) };
+      const cfValidated = validateCustomFieldValues(customFieldDefs, merged, {
+        enforceRequired: false,
+      });
+      if (cfValidated.errors.length > 0) {
+        throw new AppError(cfValidated.errors[0], 400, "VALIDATION_ERROR");
+      }
+      patch.customFieldsJson =
+        Object.keys(cfValidated.values).length > 0 ? cfValidated.values : null;
+    }
     if (
       data.consentStatus !== undefined ||
       data.dndCall !== undefined ||

@@ -126,7 +126,7 @@ test("Step 6 — requireInternalUser default-deny guard & baseline SQL checks (D
     const sql = fs.readFileSync(sqlPath, "utf8");
 
     const tableMatches = sql.match(/^CREATE TABLE IF NOT EXISTS `/gm) || [];
-    assert.equal(tableMatches.length, 38, "baseline.sql must define all 38 tables (including crm_consent_logs, crm_import_logs)");
+    assert.equal(tableMatches.length, 44, "baseline.sql must define all 44 tables");
 
     assert.doesNotMatch(sql, /taskflow/i, "baseline.sql must not mention taskflow");
     assert.match(
@@ -136,7 +136,7 @@ test("Step 6 — requireInternalUser default-deny guard & baseline SQL checks (D
     assert.match(sql, /`currency` char\(3\) NOT NULL DEFAULT 'INR'/);
 
     const engineLines = sql.match(/ENGINE=InnoDB[^;]*;/g) || [];
-    assert.equal(engineLines.length, 38);
+    assert.equal(engineLines.length, 44);
     for (const line of engineLines) {
       assert.match(line, /CHARSET=utf8mb4/);
       assert.match(line, /COLLATE=utf8mb4_unicode_ci/);

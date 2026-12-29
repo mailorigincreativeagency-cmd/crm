@@ -107,11 +107,12 @@ const COMPANY_STATUS_STYLES: Record<CompanyStatus, string> = {
     "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800/70 dark:text-slate-300 dark:border-slate-700",
 };
 
-export function LeadStatusBadge({ status }: { status: LeadStatus }) {
-  const label =
-    LEAD_STATUS_OPTIONS.find((o) => o.value === status)?.label || status;
+export function LeadStatusBadge({ status }: { status: string }) {
+  const known = LEAD_STATUS_OPTIONS.find((o) => o.value === status);
+  const label = known?.label || status.replace(/_/g, " ");
+  const style = (LEAD_STATUS_STYLES as Record<string, string>)[status] || "bg-slate-100 text-slate-800 border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700";
   return (
-    <Badge variant="outline" className={LEAD_STATUS_STYLES[status] || ""}>
+    <Badge variant="outline" className={style}>
       {label}
     </Badge>
   );

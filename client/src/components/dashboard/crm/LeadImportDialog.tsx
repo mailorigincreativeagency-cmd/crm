@@ -282,7 +282,9 @@ export function LeadImportDialog({
                 {parsed.mappableFields.map((field) => (
                   <div key={field}>
                     <Label className="mb-1 block text-xs">
-                      {FIELD_LABELS[field] || field}
+                      {FIELD_LABELS[field] ||
+                        parsed.customFieldLabels?.[field] ||
+                        field}
                     </Label>
                     <Select
                       value={mapping[field] || "__skip__"}

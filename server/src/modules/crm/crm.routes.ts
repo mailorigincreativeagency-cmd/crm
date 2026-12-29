@@ -20,6 +20,7 @@ import {
   type ColumnMapping,
   type ImportDuplicateMode,
 } from "./crm-import.service";
+import { crmPhase1BService } from "./crm-phase1b.service";
 import {
   convertLeadSchema,
   createCompanySchema,
@@ -324,9 +325,9 @@ importRouter.post(
 
 importRouter.get(
   "/error-report/:logId",
-  (req: Request, res: Response, next: NextFunction) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const report = crmImportService.getErrorReport(
+      const report = await crmImportService.getErrorReport(
         req.user!.workspaceId,
         String(req.params.logId),
       );
@@ -359,11 +360,19 @@ leadsRouter.use("/import", importRouter);
 
 leadsRouter.get("/", async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const customFilters: Record<string, string> = {};
+    for (const [k, v] of Object.entries(req.query)) {
+      if (k.startsWith("cf_") && typeof v === "string" && v.trim()) {
+        customFilters[k.slice(3)] = v.trim();
+      }
+    }
     const data = await crmService.listLeads(actorFromReq(req), {
       search: req.query.search ? String(req.query.search) : undefined,
       status: req.query.status ? String(req.query.status) : undefined,
       source: req.query.source ? String(req.query.source) : undefined,
       ownerId: req.query.ownerId ? String(req.query.ownerId) : undefined,
+      customFilters:
+        Object.keys(customFilters).length > 0 ? customFilters : undefined,
       page: req.query.page,
       pageSize: req.query.pageSize,
     });
@@ -603,6 +612,343 @@ contactsRouter.delete(
 );
 
 router.use("/contacts", contactsRouter);
+
+// ==================== PHASE 1B: CUSTOM LEAD STAGES ====================
+router.get(
+  "/lead-stages",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertAnyCrmPermission(req);
+      const data = await crmPhase1BService.listLeadStages(req.user!.workspaceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+router.post(
+  "/lead-stages",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertLeadImportAllowed(req);
+      const data = await crmPhase1BService.createLeadStage(
+        req.user!.workspaceId,
+        {
+          label: String(req.body?.label || ""),
+          slug: req.body?.slug ? String(req.body.slug) : undefined,
+          color: req.body?.color ? String(req.body.color) : null,
+        },
+      );
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+router.patch(
+  "/lead-stages/reorder",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertLeadImportAllowed(req);
+      const stageIds = Array.isArray(req.body?.stageIds)
+        ? req.body.stageIds.map(String)
+        : [];
+      const data = await crmPhase1BService.reorderLeadStages(
+        req.user!.workspaceId,
+        stageIds,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+router.put(
+  "/lead-stages/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertLeadImportAllowed(req);
+      const data = await crmPhase1BService.updateLeadStage(
+        req.user!.workspaceId,
+        String(req.params.id),
+        {
+          label:
+            req.body?.label !== undefined ? String(req.body.label) : undefined,
+          color:
+            req.body?.color !== undefined
+              ? req.body.color
+                ? String(req.body.color)
+                : null
+              : undefined,
+          isActive:
+            req.body?.isActive !== undefined
+              ? Boolean(req.body.isActive)
+              : undefined,
+        },
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+router.delete(
+  "/lead-stages/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertLeadImportAllowed(req);
+      const moveTo = req.query.moveTo
+        ? String(req.query.moveTo)
+        : req.body?.moveToStageSlug
+          ? String(req.body.moveToStageSlug)
+          : null;
+      const data = await crmPhase1BService.deleteLeadStage(
+        req.user!.workspaceId,
+        String(req.params.id),
+        moveTo,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ==================== PHASE 1B: CUSTOM LEAD FIELDS ====================
+router.get(
+  "/custom-fields",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertAnyCrmPermission(req);
+      const data = await crmPhase1BService.listCustomFields(
+        req.user!.workspaceId,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+router.post(
+  "/custom-fields",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertLeadImportAllowed(req);
+      const ft = String(req.body?.fieldType || "").toUpperCase();
+      if (!["TEXT", "NUMBER", "DATE", "DROPDOWN"].includes(ft)) {
+        throw new AppError(
+          "fieldType must be TEXT, NUMBER, DATE, or DROPDOWN.",
+          400,
+          "VALIDATION_ERROR",
+        );
+      }
+      const data = await crmPhase1BService.createCustomField(
+        req.user!.workspaceId,
+        {
+          label: String(req.body?.label || ""),
+          fieldKey: req.body?.fieldKey ? String(req.body.fieldKey) : undefined,
+          fieldType: ft as any,
+          options: Array.isArray(req.body?.options)
+            ? req.body.options.map(String)
+            : [],
+          isRequired: Boolean(req.body?.isRequired),
+        },
+      );
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+router.put(
+  "/custom-fields/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertLeadImportAllowed(req);
+      const data = await crmPhase1BService.updateCustomField(
+        req.user!.workspaceId,
+        String(req.params.id),
+        {
+          label:
+            req.body?.label !== undefined ? String(req.body.label) : undefined,
+          options: Array.isArray(req.body?.options)
+            ? req.body.options.map(String)
+            : undefined,
+          isRequired:
+            req.body?.isRequired !== undefined
+              ? Boolean(req.body.isRequired)
+              : undefined,
+          isActive:
+            req.body?.isActive !== undefined
+              ? Boolean(req.body.isActive)
+              : undefined,
+        },
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+router.delete(
+  "/custom-fields/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertLeadImportAllowed(req);
+      await crmPhase1BService.deleteCustomField(
+        req.user!.workspaceId,
+        String(req.params.id),
+      );
+      res.json({ success: true, message: "Custom field deleted." });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ==================== PHASE 1B: ASSIGNMENT RULES ====================
+router.get(
+  "/assignment-rules",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertLeadImportAllowed(req);
+      const data = await crmPhase1BService.listAssignmentRules(
+        req.user!.workspaceId,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+router.get(
+  "/assignment-rules/logs",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertLeadImportAllowed(req);
+      const data = await crmPhase1BService.listAssignmentLogs(
+        req.user!.workspaceId,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+router.post(
+  "/assignment-rules",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertLeadImportAllowed(req);
+      const data = await crmPhase1BService.createAssignmentRule(
+        actorFromReq(req),
+        {
+          name: String(req.body?.name || ""),
+          matchSource: req.body?.matchSource
+            ? String(req.body.matchSource)
+            : null,
+          matchService: req.body?.matchService
+            ? String(req.body.matchService)
+            : null,
+          matchCity: req.body?.matchCity ? String(req.body.matchCity) : null,
+          assigneeIds: Array.isArray(req.body?.assigneeIds)
+            ? req.body.assigneeIds.map(String)
+            : [],
+          priority: Number.isFinite(Number(req.body?.priority))
+            ? Number(req.body.priority)
+            : 0,
+          fallbackUnassigned:
+            req.body?.fallbackUnassigned !== undefined
+              ? Boolean(req.body.fallbackUnassigned)
+              : true,
+          isActive:
+            req.body?.isActive !== undefined
+              ? Boolean(req.body.isActive)
+              : true,
+        },
+      );
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+router.put(
+  "/assignment-rules/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertLeadImportAllowed(req);
+      const data = await crmPhase1BService.updateAssignmentRule(
+        actorFromReq(req),
+        String(req.params.id),
+        req.body || {},
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+router.delete(
+  "/assignment-rules/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertLeadImportAllowed(req);
+      await crmPhase1BService.deleteAssignmentRule(
+        req.user!.workspaceId,
+        String(req.params.id),
+      );
+      res.json({ success: true, message: "Assignment rule deleted." });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ==================== PHASE 1B: PRIVACY ERASURE (ADMIN ONLY) ====================
+router.post(
+  "/privacy/erase",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertSetupAdmin(req);
+      const entityType = String(req.body?.entityType || "").toUpperCase();
+      if (entityType !== "LEAD" && entityType !== "CONTACT") {
+        throw new AppError(
+          "entityType must be LEAD or CONTACT.",
+          400,
+          "INVALID_ENTITY_TYPE",
+        );
+      }
+      const entityId = String(req.body?.entityId || "").trim();
+      if (!entityId) {
+        throw new AppError("entityId is required.", 400, "VALIDATION_ERROR");
+      }
+      const data = await crmPhase1BService.erasePerson(actorFromReq(req), {
+        entityType: entityType as "LEAD" | "CONTACT",
+        entityId,
+        confirm: req.body?.confirm === true,
+        reason: req.body?.reason ? String(req.body.reason) : null,
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+router.get(
+  "/privacy/erasure-logs",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      assertSetupAdmin(req);
+      const data = await crmPhase1BService.listErasureLogs(
+        req.user!.workspaceId,
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 // ==================== CONSENT & DND LOGS ====================
 router.get(

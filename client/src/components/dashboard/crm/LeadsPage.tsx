@@ -52,9 +52,10 @@ import {
   crmService,
   getApiErrorMessage,
   type CrmUserRef,
+  type CustomFieldDef,
   type Lead,
   type LeadSource,
-  type LeadStatus,
+  type LeadStage,
 } from "@/services/crm.service";
 import {
   ConfirmDeleteDialog,
@@ -80,9 +81,10 @@ export interface LeadFormState {
   service: string;
   budget: string;
   source: LeadSource;
-  status: LeadStatus;
+  status: string;
   ownerId: string;
   notes: string;
+  customFields: Record<string, string>;
 }
 
 export function LeadFormDialog({
@@ -90,12 +92,16 @@ export function LeadFormDialog({
   onOpenChange,
   lead,
   owners,
+  leadStages = [],
+  customFields = [],
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   lead: Lead | null;
   owners: CrmUserRef[];
+  leadStages?: LeadStage[];
+  customFields?: CustomFieldDef[];
   onSaved: () => void | Promise<void>;
 }) {
   const [form, setForm] = useState<LeadFormState>({
@@ -110,6 +116,7 @@ export function LeadFormDialog({
     status: "NEW",
     ownerId: "",
     notes: "",
+    customFields: {},
   });
   const [saving, setSaving] = useState(false);
   const { services: verticalServices, terminology } = useCrmConfig();
@@ -117,6 +124,11 @@ export function LeadFormDialog({
   useEffect(() => {
     if (!open) return;
     if (lead) {
+      const cfRaw = (lead.customFieldsJson || {}) as Record<string, unknown>;
+      const cfStr: Record<string, string> = {};
+      for (const [k, v] of Object.entries(cfRaw)) {
+        if (v !== null && v !== undefined) cfStr[k] = String(v);
+      }
       setForm({
         fullName: lead.fullName,
         companyName: lead.companyName || "",
@@ -132,6 +144,7 @@ export function LeadFormDialog({
         status: lead.status,
         ownerId: lead.ownerId || "",
         notes: lead.notes || "",
+        customFields: cfStr,
       });
     } else {
       setForm({
@@ -143,12 +156,13 @@ export function LeadFormDialog({
         service: "",
         budget: "",
         source: "OTHER",
-        status: "NEW",
+        status: leadStages.find((s) => s.isDefault)?.slug || "NEW",
         ownerId: "",
         notes: "",
+        customFields: {},
       });
     }
-  }, [open, lead]);
+  }, [open, lead, leadStages]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -175,6 +189,7 @@ export function LeadFormDialog({
         status: form.status,
         ownerId: form.ownerId || undefined,
         notes: form.notes.trim() || null,
+        ...(customFields.length > 0 ? { customFields: form.customFields } : {}),
       };
       if (lead) {
         await crmService.updateLead(lead.id, payload);
@@ -281,13 +296,18 @@ export function LeadFormDialog({
                 <Label className="mb-1.5 block text-xs">Status</Label>
                 <Select
                   value={form.status}
-                  onValueChange={(v) => setForm({ ...form, status: v as LeadStatus })}
+                  onValueChange={(v) => setForm({ ...form, status: v })}
                 >
                   <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {LEAD_STATUS_OPTIONS.map((o) => (
+                    {(leadStages.length > 0
+                      ? leadStages
+                          .filter((s) => s.isActive || s.slug === form.status)
+                          .map((s) => ({ value: s.slug, label: s.label }))
+                      : LEAD_STATUS_OPTIONS
+                    ).map((o) => (
                       <SelectItem key={o.value} value={o.value}>
                         {o.label}
                       </SelectItem>
@@ -334,6 +354,63 @@ export function LeadFormDialog({
                   </SelectContent>
                 </Select>
               </div>
+              {customFields
+                .filter((cf) => cf.isActive)
+                .map((cf) => (
+                  <div key={cf.id}>
+                    <Label className="mb-1.5 block text-xs">
+                      {cf.label}
+                      {cf.isRequired ? " *" : ""}
+                    </Label>
+                    {cf.fieldType === "DROPDOWN" ? (
+                      <Select
+                        value={form.customFields[cf.fieldKey] || "__empty__"}
+                        onValueChange={(v) =>
+                          setForm({
+                            ...form,
+                            customFields: {
+                              ...form.customFields,
+                              [cf.fieldKey]: v === "__empty__" ? "" : v,
+                            },
+                          })
+                        }
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Select..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__empty__">— None —</SelectItem>
+                          {cf.options.map((opt) => (
+                            <SelectItem key={opt} value={opt}>
+                              {opt}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <Input
+                        type={
+                          cf.fieldType === "NUMBER"
+                            ? "number"
+                            : cf.fieldType === "DATE"
+                              ? "date"
+                              : "text"
+                        }
+                        required={cf.isRequired}
+                        value={form.customFields[cf.fieldKey] || ""}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            customFields: {
+                              ...form.customFields,
+                              [cf.fieldKey]: e.target.value,
+                            },
+                          })
+                        }
+                      />
+                    )}
+                  </div>
+                ))}
             </div>
             <div>
               <Label className="mb-1.5 block text-xs">Summary Notes</Label>
@@ -372,6 +449,9 @@ export function LeadFormDialog({
 export default function LeadsPage() {
   const [items, setItems] = useState<Lead[]>([]);
   const [owners, setOwners] = useState<CrmUserRef[]>([]);
+  const [leadStages, setLeadStages] = useState<LeadStage[]>([]);
+  const [customFields, setCustomFields] = useState<CustomFieldDef[]>([]);
+  const [customFilters, setCustomFilters] = useState<Record<string, string>>({});
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const pageSize = 25;
@@ -407,7 +487,14 @@ export default function LeadsPage() {
 
   const loadOwners = useCallback(async () => {
     try {
-      setOwners(await crmService.listOwners());
+      const [o, st, cf] = await Promise.all([
+        crmService.listOwners().catch(() => [] as CrmUserRef[]),
+        crmService.listLeadStages().catch(() => [] as LeadStage[]),
+        crmService.listCustomFields().catch(() => [] as CustomFieldDef[]),
+      ]);
+      setOwners(o);
+      setLeadStages(st);
+      setCustomFields(cf);
     } catch {
       // non-fatal
     }
@@ -417,11 +504,16 @@ export default function LeadsPage() {
     setLoading(true);
     setError(null);
     try {
+      const cfParams: Record<string, string> = {};
+      for (const [k, v] of Object.entries(customFilters)) {
+        if (v && v !== "ALL") cfParams[`cf_${k}`] = v;
+      }
       const res = await crmService.listLeads({
         search: debouncedSearch || undefined,
         status: status !== "ALL" ? status : undefined,
         source: source !== "ALL" ? source : undefined,
         ownerId: ownerId !== "ALL" ? ownerId : undefined,
+        ...cfParams,
         page,
         pageSize,
       });
@@ -432,7 +524,7 @@ export default function LeadsPage() {
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, status, source, ownerId, page]);
+  }, [debouncedSearch, status, source, ownerId, customFilters, page]);
 
   useEffect(() => {
     void loadOwners();
@@ -446,6 +538,7 @@ export default function LeadsPage() {
     (status !== "ALL" ? 1 : 0) +
     (source !== "ALL" ? 1 : 0) +
     (ownerId !== "ALL" ? 1 : 0) +
+    Object.values(customFilters).filter((v) => v && v !== "ALL").length +
     (search ? 1 : 0);
 
   const clearFilters = () => {
@@ -454,6 +547,7 @@ export default function LeadsPage() {
     setStatus("ALL");
     setSource("ALL");
     setOwnerId("ALL");
+    setCustomFilters({});
     setPage(1);
   };
 
@@ -530,7 +624,13 @@ export default function LeadsPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">All statuses</SelectItem>
-              {LEAD_STATUS_OPTIONS.map((o) => (
+              {(leadStages.length > 0
+                ? leadStages.map((s) => ({
+                    value: s.slug,
+                    label: s.isActive ? s.label : `${s.label} (disabled)`,
+                  }))
+                : LEAD_STATUS_OPTIONS
+              ).map((o) => (
                 <SelectItem key={o.value} value={o.value}>
                   {o.label}
                 </SelectItem>
@@ -580,6 +680,31 @@ export default function LeadsPage() {
             </SelectContent>
           </Select>
         </FilterField>
+        {customFields
+          .filter((cf) => cf.isActive && cf.fieldType === "DROPDOWN")
+          .map((cf) => (
+            <FilterField key={cf.id} label={cf.label}>
+              <Select
+                value={customFilters[cf.fieldKey] || "ALL"}
+                onValueChange={(v) => {
+                  setCustomFilters((prev) => ({ ...prev, [cf.fieldKey]: v }));
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="min-h-[44px] w-full sm:min-h-[38px] sm:w-[150px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All</SelectItem>
+                  {cf.options.map((opt) => (
+                    <SelectItem key={opt} value={opt}>
+                      {opt}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FilterField>
+          ))}
       </FilterBar>
 
       <SurfaceCard className="overflow-hidden">
@@ -810,6 +935,8 @@ export default function LeadsPage() {
         onOpenChange={setDialogOpen}
         lead={editing}
         owners={owners}
+        leadStages={leadStages}
+        customFields={customFields}
         onSaved={load}
       />
 

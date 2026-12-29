@@ -31,6 +31,7 @@ import { ContactFormDialog } from "./ContactsPage";
 import { CrmActivitiesTimeline } from "./CrmActivitiesTimeline";
 import { CrmFollowUpsPanel } from "./CrmFollowUpsPanel";
 import { CrmConsentPanel } from "./CrmConsentPanel";
+import { useAuthStore } from "@/stores";
 
 export default function ContactDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -45,6 +46,10 @@ export default function ContactDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [eraseOpen, setEraseOpen] = useState(false);
+  const [eraseLoading, setEraseLoading] = useState(false);
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.role === "Admin";
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -81,6 +86,26 @@ export default function ContactDetailPage() {
       toast.error(getApiErrorMessage(err, "Failed to delete contact."));
     } finally {
       setDeleteLoading(false);
+    }
+  };
+
+  const handleErase = async () => {
+    if (!contact) return;
+    setEraseLoading(true);
+    try {
+      await crmService.erasePerson({
+        entityType: "CONTACT",
+        entityId: contact.id,
+        confirm: true,
+        reason: "Admin privacy erasure",
+      });
+      toast.success("Person erased & anonymized.");
+      setEraseOpen(false);
+      await load();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to erase person."));
+    } finally {
+      setEraseLoading(false);
     }
   };
 
@@ -137,6 +162,15 @@ export default function ContactDetailPage() {
               <Pencil className="h-4 w-4" />
               Edit
             </Button>
+            {isAdmin && contact.firstName !== "Erased Person" && (
+              <Button
+                variant="outline"
+                onClick={() => setEraseOpen(true)}
+                className="min-h-[44px] flex-1 cursor-pointer gap-1.5 border-rose-300 text-rose-700 hover:bg-rose-50 sm:min-h-[38px] sm:flex-none dark:border-rose-900 dark:hover:bg-rose-950/40"
+              >
+                Erase Person
+              </Button>
+            )}
             <Button
               variant="outline"
               onClick={() => setDeleteOpen(true)}
@@ -258,6 +292,16 @@ export default function ContactDetailPage() {
         companies={companies}
         owners={owners}
         onSaved={load}
+      />
+
+      <ConfirmDeleteDialog
+        open={eraseOpen}
+        onOpenChange={setEraseOpen}
+        title="Erase & anonymize this person?"
+        description="This permanently removes their name, email, phone, notes, linked follow-up text, and matching activity/import error data. Only a PII-free erasure record is kept."
+        confirmLabel="Erase Permanently"
+        loading={eraseLoading}
+        onConfirm={handleErase}
       />
 
       <ConfirmDeleteDialog

@@ -43,9 +43,12 @@ import {
   getApiErrorMessage,
   type Company,
   type CrmUserRef,
+  type CustomFieldDef,
   type Lead,
+  type LeadStage,
   type PipelineStage,
 } from "@/services/crm.service";
+import { useAuthStore } from "@/stores";
 import {
   ConfirmDeleteDialog,
   LeadSourceBadge,
@@ -66,12 +69,19 @@ export default function LeadDetailPage() {
   const [owners, setOwners] = useState<CrmUserRef[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [stages, setStages] = useState<PipelineStage[]>([]);
+  const [leadStages, setLeadStages] = useState<LeadStage[]>([]);
+  const [customFields, setCustomFields] = useState<CustomFieldDef[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [eraseOpen, setEraseOpen] = useState(false);
+  const [eraseLoading, setEraseLoading] = useState(false);
+
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.role === "Admin";
 
   // Convert Lead dialog state
   const [convertOpen, setConvertOpen] = useState(false);
@@ -95,7 +105,7 @@ export default function LeadDetailPage() {
     setLoading(true);
     setError(null);
     try {
-      const [data, ownerList, compList, stageList] = await Promise.all([
+      const [data, ownerList, compList, stageList, lsList, cfList] = await Promise.all([
         crmService.getLead(id),
         crmService.listOwners().catch(() => [] as CrmUserRef[]),
         crmService
@@ -103,11 +113,15 @@ export default function LeadDetailPage() {
           .then((r) => r.items)
           .catch(() => [] as Company[]),
         crmService.listPipelineStages().catch(() => [] as PipelineStage[]),
+        crmService.listLeadStages().catch(() => [] as LeadStage[]),
+        crmService.listCustomFields().catch(() => [] as CustomFieldDef[]),
       ]);
       setLead(data);
       setOwners(ownerList);
       setCompanies(compList);
       setStages(stageList);
+      setLeadStages(lsList);
+      setCustomFields(cfList);
     } catch (err) {
       setError(getApiErrorMessage(err, "Lead not found."));
     } finally {
@@ -186,6 +200,26 @@ export default function LeadDetailPage() {
     }
   };
 
+  const handleErase = async () => {
+    if (!lead) return;
+    setEraseLoading(true);
+    try {
+      await crmService.erasePerson({
+        entityType: "LEAD",
+        entityId: lead.id,
+        confirm: true,
+        reason: "Admin privacy erasure",
+      });
+      toast.success("Person erased & anonymized.");
+      setEraseOpen(false);
+      await load();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to erase person."));
+    } finally {
+      setEraseLoading(false);
+    }
+  };
+
   if (loading) {
     return (
       <SurfaceCard>
@@ -241,6 +275,15 @@ export default function LeadDetailPage() {
               <Pencil className="h-4 w-4" />
               Edit
             </Button>
+            {isAdmin && lead.fullName !== "Erased Person" && (
+              <Button
+                variant="outline"
+                onClick={() => setEraseOpen(true)}
+                className="min-h-[44px] flex-1 cursor-pointer gap-1.5 border-rose-300 text-rose-700 hover:bg-rose-50 sm:min-h-[38px] sm:flex-none dark:border-rose-900 dark:hover:bg-rose-950/40"
+              >
+                Erase Person
+              </Button>
+            )}
             <Button
               variant="outline"
               onClick={() => setDeleteOpen(true)}
@@ -366,6 +409,18 @@ export default function LeadDetailPage() {
                   {lead.notes || "—"}
                 </dd>
               </div>
+              {customFields
+                .filter((cf) => cf.isActive)
+                .map((cf) => {
+                  const val = (lead.customFieldsJson as Record<string, unknown> | null)?.[cf.fieldKey];
+                  if (val === undefined || val === null || val === "") return null;
+                  return (
+                    <div key={cf.id}>
+                      <dt className="text-xs text-muted-foreground">{cf.label}</dt>
+                      <dd className="mt-0.5 text-foreground">{String(val)}</dd>
+                    </div>
+                  );
+                })}
               <div className="border-t border-border pt-3 text-xs text-muted-foreground">
                 <div>Created: {formatDateTime(lead.createdAt)}</div>
                 <div>Updated: {formatDateTime(lead.updatedAt)}</div>
@@ -616,7 +671,19 @@ export default function LeadDetailPage() {
         onOpenChange={setEditOpen}
         lead={lead}
         owners={owners}
+        leadStages={leadStages}
+        customFields={customFields}
         onSaved={load}
+      />
+
+      <ConfirmDeleteDialog
+        open={eraseOpen}
+        onOpenChange={setEraseOpen}
+        title="Erase & anonymize this person?"
+        description="This permanently removes their name, email, phone, notes, custom fields, linked follow-up text, and matching activity/import error data. Only a PII-free erasure record is kept."
+        confirmLabel="Erase Permanently"
+        loading={eraseLoading}
+        onConfirm={handleErase}
       />
 
       <ConfirmDeleteDialog
