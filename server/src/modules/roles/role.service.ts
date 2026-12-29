@@ -12,6 +12,11 @@ import { eq, and, inArray } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import { ActivityService } from "../activity/activity.service";
 import { AppError } from "../../utils/AppError";
+import { mcpOAuthService } from "../mcp/mcp.oauth.service";
+import {
+  assertCanCreateRoleName,
+  assertCanModifyRole,
+} from "./access-guards";
 
 export interface CreateRoleInput {
   name: string;
@@ -103,8 +108,12 @@ export class RoleService {
     userId: string,
     workspaceId: string,
     ipAddress?: string,
+    actorRole?: string,
   ) {
     const { name, description, permissions: permissionIds } = input;
+    const uniquePermIds = Array.from(new Set(permissionIds || []));
+
+    assertCanCreateRoleName({ actorRole, roleName: name });
 
     const [existingRole] = await db
       .select()
@@ -113,17 +122,17 @@ export class RoleService {
       .limit(1);
 
     if (existingRole) {
-      throw new Error("A role with this name already exists");
+      throw new AppError("A role with this name already exists", 409, "ROLE_EXISTS");
     }
 
-    if (permissionIds.length > 0) {
+    if (uniquePermIds.length > 0) {
       const existingPerms = await db
         .select()
         .from(permissions)
-        .where(inArray(permissions.id, permissionIds));
+        .where(inArray(permissions.id, uniquePermIds));
 
-      if (existingPerms.length !== permissionIds.length) {
-        throw new Error("One or more permissions are invalid");
+      if (existingPerms.length !== uniquePermIds.length) {
+        throw new AppError("One or more permissions are invalid", 400, "INVALID_PERMISSIONS");
       }
     }
 
@@ -136,9 +145,9 @@ export class RoleService {
       isSystem: false,
     });
 
-    if (permissionIds.length > 0) {
+    if (uniquePermIds.length > 0) {
       await db.insert(rolePermissions).values(
-        permissionIds.map((permId) => ({
+        uniquePermIds.map((permId) => ({
           roleId,
           permissionId: permId,
         })),
@@ -152,7 +161,11 @@ export class RoleService {
       actionTitle: `created role "${name}"`,
       entityType: "role",
       entityId: roleId,
-      details: { roleName: name, permissionsCount: permissionIds.length },
+      details: {
+        roleName: name,
+        permissionIds: uniquePermIds,
+        permissionsCount: uniquePermIds.length,
+      },
       ipAddress: ipAddress,
     });
 
@@ -168,6 +181,8 @@ export class RoleService {
     userId: string,
     workspaceId: string,
     ipAddress?: string,
+    actorRole?: string,
+    actorRoleId?: string,
   ) {
     const { name, description, permissions: permissionIds } = input;
 
@@ -181,13 +196,14 @@ export class RoleService {
       throw new AppError("Role not found", 404, "ROLE_NOT_FOUND");
     }
 
-    if (existingRole.isSystem) {
-      throw new AppError(
-        "Cannot modify system roles",
-        403,
-        "SYSTEM_ROLE_PROTECTED",
-      );
-    }
+    assertCanModifyRole({
+      actorRole,
+      actorRoleId,
+      targetRoleId: roleId,
+      targetRoleName: existingRole.name,
+      targetIsSystem: existingRole.isSystem,
+      nextRoleName: name,
+    });
 
     if (name && name !== existingRole.name) {
       const [nameTaken] = await db
@@ -197,7 +213,7 @@ export class RoleService {
         .limit(1);
 
       if (nameTaken) {
-        throw new Error("A role with this name already exists");
+        throw new AppError("A role with this name already exists", 409, "ROLE_EXISTS");
       }
     }
 
@@ -205,22 +221,86 @@ export class RoleService {
     if (name) updateData.name = name;
     if (description !== undefined) updateData.description = description;
 
-    await db.update(roles).set(updateData).where(eq(roles.id, roleId));
+    if (Object.keys(updateData).length > 0) {
+      await db.update(roles).set(updateData).where(eq(roles.id, roleId));
+    }
+
+    let previousPermissionIds: string[] = [];
+    let newPermissionIds: string[] = [];
+    let permissionsChanged = false;
+    let affectedUserIds: string[] = [];
 
     if (permissionIds !== undefined) {
+      const uniquePermIds = Array.from(new Set(permissionIds));
+
+      if (uniquePermIds.length > 0) {
+        const existingPerms = await db
+          .select({ id: permissions.id })
+          .from(permissions)
+          .where(inArray(permissions.id, uniquePermIds));
+
+        if (existingPerms.length !== uniquePermIds.length) {
+          throw new AppError(
+            "One or more permissions are invalid",
+            400,
+            "INVALID_PERMISSIONS",
+          );
+        }
+      }
+
+      const prevRows = await db
+        .select({ permissionId: rolePermissions.permissionId })
+        .from(rolePermissions)
+        .where(eq(rolePermissions.roleId, roleId));
+
+      previousPermissionIds = prevRows.map((r) => r.permissionId).sort();
+      newPermissionIds = [...uniquePermIds].sort();
+      permissionsChanged =
+        previousPermissionIds.length !== newPermissionIds.length ||
+        previousPermissionIds.some((id, idx) => id !== newPermissionIds[idx]);
+
       await db
         .delete(rolePermissions)
         .where(eq(rolePermissions.roleId, roleId));
 
-      if (permissionIds.length > 0) {
+      if (uniquePermIds.length > 0) {
         await db.insert(rolePermissions).values(
-          permissionIds.map((permId) => ({
+          uniquePermIds.map((permId) => ({
             roleId,
             permissionId: permId,
           })),
         );
       }
+
+      if (permissionsChanged) {
+        const holders = await db
+          .select({ userId: workspaceMembers.userId })
+          .from(workspaceMembers)
+          .where(eq(workspaceMembers.roleId, roleId));
+
+        affectedUserIds = Array.from(new Set(holders.map((h) => h.userId)));
+
+        if (affectedUserIds.length > 0) {
+          await db
+            .update(users)
+            .set({ refreshToken: null })
+            .where(inArray(users.id, affectedUserIds));
+
+          for (const affectedId of affectedUserIds) {
+            await mcpOAuthService.revokeUserTokens(
+              affectedId,
+              null,
+              "role_permissions_changed",
+            );
+          }
+        }
+      }
     }
+
+    const prevSet = new Set(previousPermissionIds);
+    const nextSet = new Set(newPermissionIds);
+    const addedPermissionIds = newPermissionIds.filter((id) => !prevSet.has(id));
+    const removedPermissionIds = previousPermissionIds.filter((id) => !nextSet.has(id));
 
     await activityService.logActivity({
       userId: userId,
@@ -229,7 +309,19 @@ export class RoleService {
       actionTitle: `updated role "${name || existingRole.name}"`,
       entityType: "role",
       entityId: roleId,
-      details: { roleName: name || existingRole.name },
+      details: {
+        roleName: name || existingRole.name,
+        permissionsChanged,
+        ...(permissionIds !== undefined
+          ? {
+              previousPermissionIds,
+              newPermissionIds,
+              addedPermissionIds,
+              removedPermissionIds,
+              affectedUserCount: affectedUserIds.length,
+            }
+          : {}),
+      },
       ipAddress: ipAddress,
     });
 
@@ -244,6 +336,8 @@ export class RoleService {
     userId: string,
     workspaceId: string,
     ipAddress?: string,
+    actorRole?: string,
+    actorRoleId?: string,
   ) {
     const [role] = await db
       .select()
@@ -251,8 +345,15 @@ export class RoleService {
       .where(eq(roles.id, roleId))
       .limit(1);
 
-    if (!role) throw new Error("Role not found");
-    if (role.isSystem) throw new Error("Cannot delete system roles");
+    if (!role) throw new AppError("Role not found", 404, "ROLE_NOT_FOUND");
+
+    assertCanModifyRole({
+      actorRole,
+      actorRoleId,
+      targetRoleId: roleId,
+      targetRoleName: role.name,
+      targetIsSystem: role.isSystem,
+    });
 
     const [fallbackRole] = await db
       .select()
@@ -260,13 +361,37 @@ export class RoleService {
       .where(eq(roles.name, "Employee"))
       .limit(1);
 
-    if (!fallbackRole) throw new Error("Fallback role not found");
+    if (!fallbackRole) {
+      throw new AppError("Fallback role not found", 500, "FALLBACK_ROLE_MISSING");
+    }
 
-    // FIXED: Reassign users in workspace_members (role is no longer in users table)
+    const holders = await db
+      .select({ userId: workspaceMembers.userId })
+      .from(workspaceMembers)
+      .where(eq(workspaceMembers.roleId, roleId));
+    const affectedUserIds = Array.from(new Set(holders.map((h) => h.userId)));
+
+    // Reassign users in workspace_members
     await db
       .update(workspaceMembers)
       .set({ roleId: fallbackRole.id })
       .where(eq(workspaceMembers.roleId, roleId));
+
+    // Invalidate refresh tokens and MCP tokens for all reassigned users
+    if (affectedUserIds.length > 0) {
+      await db
+        .update(users)
+        .set({ refreshToken: null })
+        .where(inArray(users.id, affectedUserIds));
+
+      for (const affectedId of affectedUserIds) {
+        await mcpOAuthService.revokeUserTokens(
+          affectedId,
+          null,
+          "role_deleted",
+        );
+      }
+    }
 
     // Delete related records
     await db.delete(rolePermissions).where(eq(rolePermissions.roleId, roleId));
@@ -279,7 +404,11 @@ export class RoleService {
       actionTitle: `deleted role "${role.name}"`,
       entityType: "role",
       entityId: roleId,
-      details: { roleName: role.name },
+      details: {
+        roleName: role.name,
+        reassignedToRoleId: fallbackRole.id,
+        reassignedUserCount: affectedUserIds.length,
+      },
       ipAddress: ipAddress,
     });
 

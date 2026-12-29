@@ -3,7 +3,6 @@ import { Router } from "express";
 import { AuthController } from "./auth.controller";
 import { validateRequest } from "../../middlewares/validation.middleware";
 import {
-  registerSchema,
   loginSchema,
   verifyEmailSchema,
   forgotPasswordSchema,
@@ -17,13 +16,8 @@ const authController = new AuthController();
 
 const authLimiter = createStrictAuthLimiter();
 
-// Public routes
-router.post(
-  "/register",
-  authLimiter,
-  validateRequest(registerSchema),
-  authController.register,
-);
+// Public registration is disabled (invite-only)
+router.post("/register", authLimiter, authController.register);
 router.post(
   "/verify-email",
   validateRequest(verifyEmailSchema),

@@ -8,28 +8,15 @@ import { getClientIp } from "../../utils/getIp";
 const authService = new AuthService();
 
 export class AuthController {
-  async register(req: Request, res: Response, next: NextFunction) {
-    try {
-      const input: RegisterInput = req.body;
-      // Extract IP address for logging
-      // const ipAddress = req.ip || req.socket.remoteAddress;
-      const ipAddress = getClientIp(req);
-
-      // Call the service - now returns only { user, message }
-      const result = await authService.register(input, ipAddress);
-
-      res.status(201).json({
-        success: true,
-        message: result.message,
-        data: {
-          user: result.user,
-          // accessToken is removed from here
-        },
-      });
-    } catch (error: any) {
-      // Passes errors (like "User already exists") to your error handling middleware
-      next(error);
-    }
+  async register(_req: Request, res: Response, _next: NextFunction) {
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: "REGISTRATION_DISABLED",
+        message:
+          "Public registration is disabled. Please contact your administrator for an invitation.",
+      },
+    });
   }
 
   async verifyEmail(req: Request, res: Response, next: NextFunction) {

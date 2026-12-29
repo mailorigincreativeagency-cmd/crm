@@ -3,6 +3,7 @@ import { Router } from "express";
 import { UserController } from "./user.controller";
 import {
   authenticate,
+  requireAdmin,
   requirePermission,
 } from "../../middlewares/auth.middleware";
 import { UserService } from "./user.service";
@@ -56,11 +57,12 @@ router.post("/", userController.createUser);
 
 router.delete("/:id", userController.deleteUser);
 
-// Permission overrides
-router.put("/:id/permissions", userController.updateUserPermissions);
-router.post("/:id/permissions", userController.addUserPermission);
+// Permission overrides (strictly Admin-only)
+router.put("/:id/permissions", requireAdmin, userController.updateUserPermissions);
+router.post("/:id/permissions", requireAdmin, userController.addUserPermission);
 router.delete(
   "/:id/permissions/:permissionId",
+  requireAdmin,
   userController.removeUserPermission,
 );
 

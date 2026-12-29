@@ -29,6 +29,7 @@ import {
 import { EmailService } from "./email.service";
 import { AppError } from "../../utils/AppError";
 import { mcpOAuthService } from "../mcp/mcp.oauth.service";
+import { verifyPasswordSafe } from "../roles/access-guards";
 
 const emailService = new EmailService();
 
@@ -37,6 +38,20 @@ export class AuthService {
    * Register a new user, create workspace, and send verification email
    */
   async register(
+    _input: RegisterInput,
+    _ipAddress?: string,
+  ): Promise<{
+    user: any;
+    message: string;
+  }> {
+    throw new AppError(
+      "Public registration is disabled. Please contact your administrator for an invitation.",
+      403,
+      "REGISTRATION_DISABLED",
+    );
+  }
+
+  async _disabledRegisterUnused(
     input: RegisterInput,
     ipAddress?: string,
   ): Promise<{
@@ -401,8 +416,8 @@ export class AuthService {
       );
     }
 
-    // Verify password
-    const isValidPassword = await argon2.verify(user.password, password);
+    // Verify password safely (empty or invalid hash returns 401 instead of crashing)
+    const isValidPassword = await verifyPasswordSafe(user.password, password);
 
     if (!isValidPassword) {
       throw new AppError(

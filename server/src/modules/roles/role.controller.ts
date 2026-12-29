@@ -57,6 +57,7 @@ export class RoleController {
         userId,
         workspaceId,
         ipAddress,
+        req.user!.role,
       );
       
       res.status(201).json({
@@ -88,6 +89,8 @@ export class RoleController {
         userId,
         workspaceId,
         ipAddress,
+        req.user!.role,
+        req.user!.roleId,
       );
 
       res.json({
@@ -116,6 +119,8 @@ export class RoleController {
         userId,
         workspaceId,
         ipAddress,
+        req.user!.role,
+        req.user!.roleId,
       );
 
       res.json({

@@ -3,6 +3,7 @@ import { Router } from "express";
 import { RoleController } from "./role.controller";
 import {
   authenticate,
+  requireAdmin,
   requirePermission,
 } from "../../middlewares/auth.middleware";
 
@@ -13,13 +14,13 @@ const roleController = new RoleController();
 router.use(authenticate);
 router.use(requirePermission("role_management"));
 
-// Role CRUD
+// Role CRUD (mutations strictly Admin-only)
 router.get("/", roleController.getRoles);
 router.get("/permissions/list", roleController.getPermissions);
 router.get("/:id", roleController.getRoleById);
-router.post("/", roleController.createRole);
-router.put("/:id", roleController.updateRole);
-router.delete("/:id", roleController.deleteRole);
+router.post("/", requireAdmin, roleController.createRole);
+router.put("/:id", requireAdmin, roleController.updateRole);
+router.delete("/:id", requireAdmin, roleController.deleteRole);
 
 export default router;
  

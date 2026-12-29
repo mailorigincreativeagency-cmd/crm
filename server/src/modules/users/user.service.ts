@@ -22,6 +22,13 @@ import { EmailService } from "../auth/email.service";
 import { ActivityService } from "../activity/activity.service";
 import { AppError } from "../../utils/AppError";
 import { mcpOAuthService } from "../mcp/mcp.oauth.service";
+import {
+  assertCanAssignRole,
+  assertCanManageTargetUser,
+  assertNotLastActiveAdmin,
+  isAdminRoleName,
+  verifyPasswordSafe,
+} from "../roles/access-guards";
 
 export interface CreateUserInput {
   name: string;
@@ -233,6 +240,35 @@ export class UserService {
     };
   }
 
+  private async countActiveAdminsInWorkspace(workspaceId: string): Promise<number> {
+    const [row] = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(workspaceMembers)
+      .innerJoin(users, eq(workspaceMembers.userId, users.id))
+      .innerJoin(roles, eq(workspaceMembers.roleId, roles.id))
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, workspaceId),
+          eq(users.isActive, "Active"),
+          sql`LOWER(TRIM(${roles.name})) = 'admin'`,
+        ),
+      );
+
+    return Number(row?.count ?? 0);
+  }
+
+  private async revokeUserSessions(
+    userId: string,
+    workspaceId: string | null,
+    reason: string,
+  ): Promise<void> {
+    await db
+      .update(users)
+      .set({ refreshToken: null })
+      .where(eq(users.id, userId));
+    await mcpOAuthService.revokeUserTokens(userId, workspaceId, reason);
+  }
+
   /**
    * Create a new user
    */
@@ -241,6 +277,7 @@ export class UserService {
     workspaceId: string,
     createdById?: string,
     ipAddress?: string,
+    actorRole?: string,
   ) {
     const { name, email, password, roleId, team, phone } = input;
 
@@ -252,8 +289,10 @@ export class UserService {
       .limit(1);
 
     if (!role) {
-      throw new Error("Invalid role");
+      throw new AppError("Invalid role", 400, "INVALID_ROLE");
     }
+
+    assertCanAssignRole({ actorRole, targetRoleName: role.name });
 
     // Check if user already exists
     const [existingUser] = await db
@@ -388,6 +427,7 @@ export class UserService {
     workspaceId: string,
     actorPermissions: string[],
     ipAddress?: string,
+    actorRole?: string,
   ) {
     const rawInput = input || {};
 
@@ -432,8 +472,16 @@ export class UserService {
     // Target user must already be a member of the verified workspace.
     // Never create a workspace membership during an update.
     const [existingMember] = await db
-      .select()
+      .select({
+        id: workspaceMembers.id,
+        userId: workspaceMembers.userId,
+        workspaceId: workspaceMembers.workspaceId,
+        roleId: workspaceMembers.roleId,
+        teamId: workspaceMembers.teamId,
+        roleName: roles.name,
+      })
       .from(workspaceMembers)
+      .innerJoin(roles, eq(workspaceMembers.roleId, roles.id))
       .where(
         and(
           eq(workspaceMembers.userId, userId),
@@ -459,6 +507,18 @@ export class UserService {
     if (!existingUser) {
       throw new AppError("User not found", 404, "USER_NOT_FOUND");
     }
+
+    const roleChanged =
+      roleId !== undefined && roleId !== existingMember.roleId;
+
+    // Enforce Admin-only management of Admin accounts and block self role change
+    assertCanManageTargetUser({
+      actorRole,
+      actorId: updatedById,
+      targetUserId: userId,
+      targetCurrentRoleName: existingMember.roleName,
+      changingRole: roleChanged,
+    });
 
     // Admins must not change email or global status for users who belong to another company.
     if (isAdmin && (email !== undefined || isActive !== undefined)) {
@@ -505,6 +565,7 @@ export class UserService {
     }
 
     // Validate role if changed
+    let nextRoleName: string | undefined = undefined;
     if (roleId !== undefined) {
       const [role] = await db
         .select()
@@ -515,6 +576,30 @@ export class UserService {
       if (!role) {
         throw new AppError("Invalid role", 400, "INVALID_ROLE");
       }
+
+      nextRoleName = role.name;
+
+      if (roleChanged) {
+        assertCanAssignRole({ actorRole, targetRoleName: role.name });
+      }
+    }
+
+    // Keep at least one active Admin in this workspace
+    const targetIsActiveAdmin =
+      isAdminRoleName(existingMember.roleName) &&
+      existingUser.isActive === "Active";
+    const willDemote =
+      roleChanged && nextRoleName !== undefined && !isAdminRoleName(nextRoleName);
+    const willDeactivate =
+      isActive === "Deactivated" && existingUser.isActive === "Active";
+
+    if (targetIsActiveAdmin && (willDemote || willDeactivate)) {
+      const activeAdminCount = await this.countActiveAdminsInWorkspace(workspaceId);
+      assertNotLastActiveAdmin({
+        targetIsActiveAdmin,
+        willLoseActiveAdmin: willDemote || willDeactivate,
+        activeAdminCount,
+      });
     }
 
     // Validate team belongs to this workspace before applying any updates
@@ -588,7 +673,7 @@ export class UserService {
 
     // Update role / team in existing workspace_members row only
     if (isAdmin) {
-      if (roleId !== undefined) {
+      if (roleChanged && roleId !== undefined) {
         await db
           .update(workspaceMembers)
           .set({ roleId: roleId })
@@ -598,6 +683,9 @@ export class UserService {
               eq(workspaceMembers.workspaceId, workspaceId),
             ),
           );
+
+        // End refresh tokens and MCP tokens on role change
+        await this.revokeUserSessions(userId, workspaceId, "role_changed");
       }
 
       if (resolvedTeamId !== undefined) {
@@ -614,6 +702,10 @@ export class UserService {
     }
 
     let actionTitle = `updated user ${name || existingUser.name}`;
+
+    if (roleChanged && nextRoleName) {
+      actionTitle = `changed role for ${name || existingUser.name} from ${existingMember.roleName} to ${nextRoleName}`;
+    }
 
     if (isActive === "Active" && existingUser.isActive !== "Active") {
       actionTitle = `activated user ${existingUser.name}`;
@@ -634,6 +726,17 @@ export class UserService {
       details: {
         userName: name || existingUser.name,
         userEmail: email || existingUser.email,
+        roleChanged,
+        ...(roleChanged
+          ? {
+              previousRoleId: existingMember.roleId,
+              previousRoleName: existingMember.roleName,
+              newRoleId: roleId,
+              newRoleName: nextRoleName,
+            }
+          : {}),
+        isActiveChanged:
+          isActive !== undefined && isActive !== existingUser.isActive,
         changes: rawInput,
       },
       ipAddress: ipAddress,
@@ -650,10 +753,16 @@ export class UserService {
     deletedById: string,
     workspaceId: string,
     ipAddress?: string,
+    actorRole?: string,
   ) {
     const [membership] = await db
-      .select({ id: workspaceMembers.id })
+      .select({
+        id: workspaceMembers.id,
+        roleId: workspaceMembers.roleId,
+        roleName: roles.name,
+      })
       .from(workspaceMembers)
+      .innerJoin(roles, eq(workspaceMembers.roleId, roles.id))
       .where(
         and(
           eq(workspaceMembers.userId, userId),
@@ -676,6 +785,24 @@ export class UserService {
       throw new AppError("User not found", 404, "USER_NOT_FOUND");
     }
 
+    assertCanManageTargetUser({
+      actorRole,
+      actorId: deletedById,
+      targetUserId: userId,
+      targetCurrentRoleName: membership.roleName,
+    });
+
+    const targetIsActiveAdmin =
+      isAdminRoleName(membership.roleName) && user.isActive === "Active";
+    if (targetIsActiveAdmin) {
+      const activeAdminCount = await this.countActiveAdminsInWorkspace(workspaceId);
+      assertNotLastActiveAdmin({
+        targetIsActiveAdmin,
+        willLoseActiveAdmin: true,
+        activeAdminCount,
+      });
+    }
+
     // Remove membership from this workspace only
     await db
       .delete(workspaceMembers)
@@ -686,8 +813,8 @@ export class UserService {
         ),
       );
 
-    // Immediate MCP access revocation for this workspace
-    await mcpOAuthService.revokeUserTokens(
+    // End refresh tokens and MCP tokens immediately
+    await this.revokeUserSessions(
       userId,
       workspaceId,
       "workspace_member_removed",
@@ -786,35 +913,74 @@ export class UserService {
    */
   async updateUserPermissions(
     userId: string,
-    permissions: UserPermissionInput[],
+    permissionsInput: UserPermissionInput[],
     workspaceId?: string,
+    actorId?: string,
+    actorRole?: string,
+    ipAddress?: string,
   ) {
-    if (workspaceId) {
-      const [membership] = await db
-        .select({ id: workspaceMembers.id })
-        .from(workspaceMembers)
-        .where(
-          and(
-            eq(workspaceMembers.userId, userId),
-            eq(workspaceMembers.workspaceId, workspaceId),
-          ),
-        )
-        .limit(1);
-      if (!membership) {
-        throw new AppError("User not found in this workspace", 404, "USER_NOT_FOUND");
-      }
+    const [membership] = workspaceId
+      ? await db
+          .select({ id: workspaceMembers.id, roleName: roles.name })
+          .from(workspaceMembers)
+          .innerJoin(roles, eq(workspaceMembers.roleId, roles.id))
+          .where(
+            and(
+              eq(workspaceMembers.userId, userId),
+              eq(workspaceMembers.workspaceId, workspaceId),
+            ),
+          )
+          .limit(1)
+      : [{ id: "", roleName: "" }];
+
+    if (workspaceId && !membership) {
+      throw new AppError("User not found in this workspace", 404, "USER_NOT_FOUND");
     }
+
+    assertCanManageTargetUser({
+      actorRole,
+      actorId: actorId ?? "",
+      targetUserId: userId,
+      targetCurrentRoleName: membership?.roleName ?? "",
+      changingPermissions: true,
+    });
+
+    const previousOverrides = await db
+      .select({
+        permissionId: userPermissions.permissionId,
+        granted: userPermissions.granted,
+      })
+      .from(userPermissions)
+      .where(eq(userPermissions.userId, userId));
 
     await db.delete(userPermissions).where(eq(userPermissions.userId, userId));
 
-    if (permissions.length > 0) {
+    if (permissionsInput.length > 0) {
       await db.insert(userPermissions).values(
-        permissions.map((p) => ({
+        permissionsInput.map((p) => ({
           userId,
           permissionId: p.permissionId,
           granted: p.granted,
         })),
       );
+    }
+
+    await this.revokeUserSessions(userId, workspaceId ?? null, "permissions_changed");
+
+    if (actorId && workspaceId) {
+      await activityService.logActivity({
+        userId: actorId,
+        workspaceId,
+        action: "Update",
+        actionTitle: "updated user permission overrides",
+        entityType: "user_permissions",
+        entityId: userId,
+        details: {
+          previousOverrides,
+          newOverrides: permissionsInput,
+        },
+        ipAddress,
+      });
     }
 
     return this.getUserById(userId, workspaceId);
@@ -828,22 +994,35 @@ export class UserService {
     permissionId: string,
     granted: boolean = true,
     workspaceId?: string,
+    actorId?: string,
+    actorRole?: string,
+    ipAddress?: string,
   ) {
-    if (workspaceId) {
-      const [membership] = await db
-        .select({ id: workspaceMembers.id })
-        .from(workspaceMembers)
-        .where(
-          and(
-            eq(workspaceMembers.userId, userId),
-            eq(workspaceMembers.workspaceId, workspaceId),
-          ),
-        )
-        .limit(1);
-      if (!membership) {
-        throw new AppError("User not found in this workspace", 404, "USER_NOT_FOUND");
-      }
+    const [membership] = workspaceId
+      ? await db
+          .select({ id: workspaceMembers.id, roleName: roles.name })
+          .from(workspaceMembers)
+          .innerJoin(roles, eq(workspaceMembers.roleId, roles.id))
+          .where(
+            and(
+              eq(workspaceMembers.userId, userId),
+              eq(workspaceMembers.workspaceId, workspaceId),
+            ),
+          )
+          .limit(1)
+      : [{ id: "", roleName: "" }];
+
+    if (workspaceId && !membership) {
+      throw new AppError("User not found in this workspace", 404, "USER_NOT_FOUND");
     }
+
+    assertCanManageTargetUser({
+      actorRole,
+      actorId: actorId ?? "",
+      targetUserId: userId,
+      targetCurrentRoleName: membership?.roleName ?? "",
+      changingPermissions: true,
+    });
 
     const [existing] = await db
       .select()
@@ -874,6 +1053,27 @@ export class UserService {
       });
     }
 
+    await this.revokeUserSessions(userId, workspaceId ?? null, "permissions_changed");
+
+    if (actorId && workspaceId) {
+      await activityService.logActivity({
+        userId: actorId,
+        workspaceId,
+        action: "Update",
+        actionTitle: granted
+          ? "granted user permission override"
+          : "revoked user permission override",
+        entityType: "user_permissions",
+        entityId: userId,
+        details: {
+          permissionId,
+          previousGranted: existing ? existing.granted : null,
+          newGranted: granted,
+        },
+        ipAddress,
+      });
+    }
+
     return this.getUserById(userId, workspaceId);
   }
 
@@ -884,22 +1084,35 @@ export class UserService {
     userId: string,
     permissionId: string,
     workspaceId?: string,
+    actorId?: string,
+    actorRole?: string,
+    ipAddress?: string,
   ) {
-    if (workspaceId) {
-      const [membership] = await db
-        .select({ id: workspaceMembers.id })
-        .from(workspaceMembers)
-        .where(
-          and(
-            eq(workspaceMembers.userId, userId),
-            eq(workspaceMembers.workspaceId, workspaceId),
-          ),
-        )
-        .limit(1);
-      if (!membership) {
-        throw new AppError("User not found in this workspace", 404, "USER_NOT_FOUND");
-      }
+    const [membership] = workspaceId
+      ? await db
+          .select({ id: workspaceMembers.id, roleName: roles.name })
+          .from(workspaceMembers)
+          .innerJoin(roles, eq(workspaceMembers.roleId, roles.id))
+          .where(
+            and(
+              eq(workspaceMembers.userId, userId),
+              eq(workspaceMembers.workspaceId, workspaceId),
+            ),
+          )
+          .limit(1)
+      : [{ id: "", roleName: "" }];
+
+    if (workspaceId && !membership) {
+      throw new AppError("User not found in this workspace", 404, "USER_NOT_FOUND");
     }
+
+    assertCanManageTargetUser({
+      actorRole,
+      actorId: actorId ?? "",
+      targetUserId: userId,
+      targetCurrentRoleName: membership?.roleName ?? "",
+      changingPermissions: true,
+    });
 
     await db
       .delete(userPermissions)
@@ -909,6 +1122,23 @@ export class UserService {
           eq(userPermissions.permissionId, permissionId),
         ),
       );
+
+    await this.revokeUserSessions(userId, workspaceId ?? null, "permissions_changed");
+
+    if (actorId && workspaceId) {
+      await activityService.logActivity({
+        userId: actorId,
+        workspaceId,
+        action: "Delete",
+        actionTitle: "removed user permission override",
+        entityType: "user_permissions",
+        entityId: userId,
+        details: {
+          permissionId,
+        },
+        ipAddress,
+      });
+    }
 
     return this.getUserById(userId, workspaceId);
   }
@@ -943,7 +1173,7 @@ export class UserService {
 
     if (!user) throw new AppError("User not found", 404, "USER_NOT_FOUND");
 
-    const isValid = await argon2.verify(user.password, currentPassword);
+    const isValid = await verifyPasswordSafe(user.password, currentPassword);
     if (!isValid) {
       throw new AppError(
         "Current password is incorrect",

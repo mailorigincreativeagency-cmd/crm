@@ -5,6 +5,7 @@ import { AuthService } from "../modules/auth/auth.service";
 import { teams, workspaceMembers } from "../db/schema";
 import { eq, and } from "drizzle-orm";
 import { db } from "../db/drizzle";
+import { isAdminRoleName } from "../modules/roles/access-guards";
 
 declare global {
   namespace Express {
@@ -171,6 +172,27 @@ export function requirePermission(permission: string) {
 
     next();
   };
+}
+
+export function requireAdmin(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  if (!req.user) {
+    return res.status(401).json({ success: false, error: "Unauthorized" });
+  }
+
+  if (!isAdminRoleName(req.user.role)) {
+    return res.status(403).json({
+      success: false,
+      error: "Forbidden",
+      code: "ADMIN_ONLY",
+      message: "Only an Admin can perform this action.",
+    });
+  }
+
+  next();
 }
 
 export function requireEmailVerified(

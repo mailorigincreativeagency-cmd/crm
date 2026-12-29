@@ -1,6 +1,6 @@
 // App.tsx
 import { lazy, Suspense } from "react";
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import Loading from "./components/ui/Loading";
 
 // Loader components
@@ -45,7 +45,6 @@ const PrivacyPage = lazy(() => import("./components/landingpage/PrivacyPage"));
 const TermsPage = lazy(() => import("./components/landingpage/TermsPage"));
 
 const SigninPage = lazy(() => import("./components/landingpage/SigninPage"));
-const SignupPage = lazy(() => import("./components/landingpage/SignupPage"));
 const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
@@ -213,11 +212,7 @@ export default function App() {
         />
         <Route
           path="/signup"
-          element={
-            <Suspense fallback={<Loading />}>
-              <SignupPage />
-            </Suspense>
-          }
+          element={<Navigate to="/signin" replace />}
         />
         <Route
           path="/verify-email"

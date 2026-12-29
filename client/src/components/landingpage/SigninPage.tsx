@@ -369,17 +369,6 @@ export default function SigninPage() {
                   Cancel
                 </Link>
               </div>
-
-              {/* Footer switch */}
-              <div className="flex items-center justify-center gap-1.5 mt-6 pt-5 border-t border-tf-line text-[15px]">
-                <span className="text-tf-muted">New here?</span>
-                <Link
-                  to="/signup"
-                  className="font-semibold text-tf-brand-text underline underline-offset-4 hover:text-tf-ink transition-colors"
-                >
-                  Create workspace
-                </Link>
-              </div>
             </form>
           </div>
         </div>

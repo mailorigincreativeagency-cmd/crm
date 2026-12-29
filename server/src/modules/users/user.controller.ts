@@ -76,6 +76,7 @@ export class UserController {
         workspaceId,
         createdById,
         ipAddress,
+        req.user!.role,
       );
 
       res.status(201).json({
@@ -108,6 +109,7 @@ export class UserController {
         workspaceId,
         actorPermissions,
         ipAddress,
+        req.user!.role,
       );
 
       res.json({
@@ -144,6 +146,7 @@ export class UserController {
         deletedById,
         workspaceId,
         ipAddress,
+        req.user!.role,
       );
 
       res.json({
@@ -164,11 +167,15 @@ export class UserController {
       const id = req.params.id as string;
       const workspaceId = req.user!.workspaceId;
       const { permissions } = req.body;
+      const ipAddress = getClientIp(req);
 
       const user = await userService.updateUserPermissions(
         id,
         permissions,
         workspaceId,
+        req.user!.id,
+        req.user!.role,
+        ipAddress,
       );
 
       res.json({
@@ -190,12 +197,16 @@ export class UserController {
       const id = req.params.id as string;
       const workspaceId = req.user!.workspaceId;
       const { permissionId, granted } = req.body;
+      const ipAddress = getClientIp(req);
 
       const user = await userService.addUserPermission(
         id,
         permissionId,
         granted ?? true,
         workspaceId,
+        req.user!.id,
+        req.user!.role,
+        ipAddress,
       );
 
       res.json({
@@ -216,11 +227,15 @@ export class UserController {
     try {
       const { id, permissionId } = req.params;
       const workspaceId = req.user!.workspaceId;
+      const ipAddress = getClientIp(req);
 
       const user = await userService.removeUserPermission(
         `${id}`,
         `${permissionId}`,
         workspaceId,
+        req.user!.id,
+        req.user!.role,
+        ipAddress,
       );
 
       res.json({
