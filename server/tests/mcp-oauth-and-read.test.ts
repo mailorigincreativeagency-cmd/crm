@@ -625,14 +625,10 @@ test("MCP Stage 1: OAuth 2.1 + PKCE, off switches, privacy, revocation, and 50 u
     assert.equal(toolsList.status, 200);
     const toolNames = (toolsList.json.result.tools as any[]).map((t) => t.name).sort();
     assert.deepEqual(toolNames, [
-      "get_leave_balances",
       "get_my_day",
       "get_task",
-      "get_work_schedule",
       "list_events",
-      "list_leave_types",
       "list_members",
-      "list_own_leaves",
       "list_tasks",
       "list_teams",
     ]);

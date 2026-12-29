@@ -27,13 +27,6 @@ import {
   taskAssignees,
   userEvents,
   userEventInvitees,
-  attendance,
-  attendanceSettings,
-  workspaceHolidays,
-  leaveTypes,
-  leaves,
-  reimbursementExpenseTypes,
-  reimbursements,
   notifications,
   activityLogs,
 } from "../src/db/schema";
@@ -67,10 +60,6 @@ const ids = {
   emp: uuidv4(),
   emp2: uuidv4(),
   wsBUser: uuidv4(),
-  leaveTypeA: uuidv4(),
-  leaveTypeB: uuidv4(),
-  expTypeA: uuidv4(),
-  expTypeB: uuidv4(),
 };
 
 const tokens = {
@@ -101,32 +90,10 @@ const createdEventIds = {
   wsBEventToday: uuidv4(),
 };
 
-const createdHolidayIds = {
-  wsAHoliday: uuidv4(),
-  wsBHoliday: uuidv4(),
-};
-
 const createdNotifIds = {
   empAnn: uuidv4(),
   otherUserAnn: uuidv4(),
   wsBAnn: uuidv4(),
-};
-
-const createdLeaveIds = {
-  pendingA: uuidv4(),
-  approvedTeam1Today: uuidv4(),
-  pendingB: uuidv4(),
-};
-
-const createdReimbIds = {
-  pendingA: uuidv4(),
-  approvedA: uuidv4(),
-  pendingB: uuidv4(),
-};
-
-const createdAttIds = {
-  empToday: uuidv4(),
-  mgrToday: uuidv4(),
 };
 
 async function apiGet(route: string, token: string, workspaceId: string) {
@@ -176,23 +143,15 @@ describe("Dashboard Redesign API: permissions, scopes, privacy & parity", () => 
       // Admin: full set
       { roleId: ids.roleAdmin, permissionId: need("user_management") },
       { roleId: ids.roleAdmin, permissionId: need("team_management") },
-      { roleId: ids.roleAdmin, permissionId: need("hr_dashboard") },
-      { roleId: ids.roleAdmin, permissionId: need("leave_management") },
-      { roleId: ids.roleAdmin, permissionId: need("reimbursements.approve") },
-      { roleId: ids.roleAdmin, permissionId: need("reimbursements.pay") },
       { roleId: ids.roleAdmin, permissionId: need("activity_logs") },
-      // HR: hr_dashboard + leave_management ONLY (no user_management, no reimbursements.approve)
-      { roleId: ids.roleHr, permissionId: need("hr_dashboard") },
-      { roleId: ids.roleHr, permissionId: need("leave_management") },
+      // Non-admin workspace-summary-denied role
+      { roleId: ids.roleHr, permissionId: need("dashboard_access") },
       // Manager: team_management ONLY
       { roleId: ids.roleMgr, permissionId: need("team_management") },
       // Employee: dashboard_access only
       { roleId: ids.roleEmp, permissionId: need("dashboard_access") },
       // WS B user: full perms in WS B only
       { roleId: ids.roleWsB, permissionId: need("user_management") },
-      { roleId: ids.roleWsB, permissionId: need("hr_dashboard") },
-      { roleId: ids.roleWsB, permissionId: need("leave_management") },
-      { roleId: ids.roleWsB, permissionId: need("reimbursements.approve") },
     ]);
 
     // 4. Teams
@@ -476,138 +435,7 @@ describe("Dashboard Redesign API: permissions, scopes, privacy & parity", () => 
       },
     ]);
 
-    // 8. Attendance today + settings + holidays
-    await db.insert(attendance).values([
-      {
-        id: createdAttIds.empToday,
-        userId: ids.emp,
-        workspaceId: ids.wsA,
-        date: todayIst,
-        checkInTime: new Date(),
-        totalMinutes: 120,
-        status: "PRESENT",
-      },
-      {
-        id: createdAttIds.mgrToday,
-        userId: ids.mgr,
-        workspaceId: ids.wsA,
-        date: todayIst,
-        checkInTime: new Date(),
-        totalMinutes: 180,
-        status: "PRESENT",
-      },
-    ]);
-
-    await db.insert(attendanceSettings).values([
-      {
-        id: uuidv4(),
-        workspaceId: ids.wsA,
-        weeklyOffDays: "0,6",
-      },
-    ]);
-
-    await db.insert(workspaceHolidays).values([
-      {
-        id: createdHolidayIds.wsAHoliday,
-        workspaceId: ids.wsA,
-        holidayDate: plus5Ist,
-        name: `WS A Holiday ${tag}`,
-      },
-      {
-        id: createdHolidayIds.wsBHoliday,
-        workspaceId: ids.wsB,
-        holidayDate: shiftIso(todayUtc, 3),
-        name: `WS B Holiday ${tag}`,
-      },
-    ]);
-
-    // 9. Leaves & Reimbursements
-    await db.insert(leaveTypes).values([
-      { id: ids.leaveTypeA, workspaceId: ids.wsA, name: `Casual ${tag}`, defaultDays: 10 },
-      { id: ids.leaveTypeB, workspaceId: ids.wsB, name: `Sick ${tag}`, defaultDays: 5 },
-    ]);
-
-    await db.insert(leaves).values([
-      {
-        id: createdLeaveIds.pendingA,
-        userId: ids.emp2,
-        workspaceId: ids.wsA,
-        leaveTypeId: ids.leaveTypeA,
-        startDate: plus2Ist,
-        endDate: plus2Ist,
-        status: "PENDING",
-      },
-      {
-        id: createdLeaveIds.approvedTeam1Today,
-        userId: ids.hr,
-        workspaceId: ids.wsA,
-        leaveTypeId: ids.leaveTypeA,
-        startDate: todayIst,
-        endDate: todayIst,
-        status: "APPROVED",
-      },
-      {
-        id: createdLeaveIds.pendingB,
-        userId: ids.wsBUser,
-        workspaceId: ids.wsB,
-        leaveTypeId: ids.leaveTypeB,
-        startDate: todayUtc,
-        endDate: todayUtc,
-        status: "PENDING",
-      },
-    ]);
-
-    await db.insert(reimbursementExpenseTypes).values([
-      { id: ids.expTypeA, workspaceId: ids.wsA, name: `Travel ${tag}`, code: `TRV-${tag}` },
-      { id: ids.expTypeB, workspaceId: ids.wsB, name: `Food ${tag}`, code: `FOD-${tag}` },
-    ]);
-
-    await db.insert(reimbursements).values([
-      {
-        id: createdReimbIds.pendingA,
-        workspaceId: ids.wsA,
-        employeeId: ids.emp,
-        claimNumber: `CLM-P-${tag}`,
-        expenseTypeId: ids.expTypeA,
-        title: `Pending Claim ${tag}`,
-        description: "Test",
-        amount: "500.00",
-        currency: "INR",
-        expenseDate: todayIst,
-        paymentMethod: "UPI",
-        status: "PENDING",
-      },
-      {
-        id: createdReimbIds.approvedA,
-        workspaceId: ids.wsA,
-        employeeId: ids.emp,
-        claimNumber: `CLM-A-${tag}`,
-        expenseTypeId: ids.expTypeA,
-        title: `Approved Claim ${tag}`,
-        description: "Test",
-        amount: "900.00",
-        currency: "INR",
-        expenseDate: todayIst,
-        paymentMethod: "BANK",
-        status: "APPROVED",
-      },
-      {
-        id: createdReimbIds.pendingB,
-        workspaceId: ids.wsB,
-        employeeId: ids.wsBUser,
-        claimNumber: `CLM-B-${tag}`,
-        expenseTypeId: ids.expTypeB,
-        title: `WSB Claim ${tag}`,
-        description: "Test",
-        amount: "100.00",
-        currency: "USD",
-        expenseDate: todayUtc,
-        paymentMethod: "UPI",
-        status: "PENDING",
-      },
-    ]);
-
-    // 10. Announcements notifications
+    // 8. Legacy notifications (announcements removed in Origin CRM)
     await db.insert(notifications).values([
       {
         id: createdNotifIds.empAnn,
@@ -662,12 +490,6 @@ describe("Dashboard Redesign API: permissions, scopes, privacy & parity", () => 
       await db.delete(userEventInvitees).where(inArray(userEventInvitees.eventId, Object.values(createdEventIds)));
       await db.delete(userEvents).where(inArray(userEvents.id, Object.values(createdEventIds)));
       await db.delete(notifications).where(inArray(notifications.id, Object.values(createdNotifIds)));
-      await db.delete(reimbursements).where(inArray(reimbursements.id, Object.values(createdReimbIds)));
-      await db.delete(reimbursementExpenseTypes).where(inArray(reimbursementExpenseTypes.id, [ids.expTypeA, ids.expTypeB]));
-      await db.delete(leaves).where(inArray(leaves.id, Object.values(createdLeaveIds)));
-      await db.delete(leaveTypes).where(inArray(leaveTypes.id, [ids.leaveTypeA, ids.leaveTypeB]));
-      await db.delete(attendance).where(inArray(attendance.id, Object.values(createdAttIds)));
-      await db.delete(workspaceHolidays).where(inArray(workspaceHolidays.id, Object.values(createdHolidayIds)));
       await db.delete(activityLogs).where(inArray(activityLogs.entityId, Object.values(createdTaskIds)));
       await db.delete(taskAssignees).where(inArray(taskAssignees.taskId, Object.values(createdTaskIds)));
       await db.delete(tasks).where(inArray(tasks.id, Object.values(createdTaskIds)));
@@ -710,7 +532,7 @@ describe("Dashboard Redesign API: permissions, scopes, privacy & parity", () => 
     assert.equal(adminMyDay.body.data.counts.overdue, adminOverdue.body.data.length);
   });
 
-  test("Summary enforces scope permissions: workspace requires hr_dashboard ONLY, team requires team_management", async () => {
+  test("Summary enforces scope permissions: workspace requires user_management, team requires team_management", async () => {
     // Employee: self works, team & workspace return 403
     // 4 DONE tasks:
     //   - empDoneToday (no history -> fallback updatedAt today)
@@ -719,7 +541,7 @@ describe("Dashboard Redesign API: permissions, scopes, privacy & parity", () => 
     //   - empDoneCreatedDirect (history: Create as Done 12d ago)
     const empSelf = await apiGet("/dashboard/summary?range=30d&scope=self", tokens.emp, ids.wsA);
     assert.equal(empSelf.status, 200);
-    assert.equal(empSelf.body.data.kpis.hoursLogged, 2); // 120 mins
+    assert.equal(empSelf.body.data.kpis.hoursLogged, 0);
     assert.equal(empSelf.body.data.kpis.completedInRange, 4);
     assert.equal(empSelf.body.data.meta.completedFromHistoryCount, 3);
     assert.equal(empSelf.body.data.meta.completedFallbackCount, 1);
@@ -741,10 +563,8 @@ describe("Dashboard Redesign API: permissions, scopes, privacy & parity", () => 
     assert.equal(mgrTeam.status, 200);
     assert.equal((await apiGet("/dashboard/summary?range=30d&scope=workspace", tokens.mgr, ids.wsA)).status, 403);
 
-    // HR: workspace works (has hr_dashboard), team returns 403
-    const hrWs = await apiGet("/dashboard/summary?range=90d&scope=workspace", tokens.hr, ids.wsA);
-    assert.equal(hrWs.status, 200);
-    assert.equal(hrWs.body.data.range, "90d");
+    // Non-admin user without user_management/team_management: both team & workspace return 403
+    assert.equal((await apiGet("/dashboard/summary?range=90d&scope=workspace", tokens.hr, ids.wsA)).status, 403);
     assert.equal((await apiGet("/dashboard/summary?range=30d&scope=team", tokens.hr, ids.wsA)).status, 403);
 
     // Admin: self, team, workspace all work
@@ -752,7 +572,7 @@ describe("Dashboard Redesign API: permissions, scopes, privacy & parity", () => 
   });
 
   test("Team Status & Team Workload (myTeamOnly) strictly scope to actor's team even for Admin", async () => {
-    // Employee & HR lack team_management -> 403
+    // Employee & non-manager lack team_management -> 403
     assert.equal((await apiGet("/dashboard/team-status", tokens.emp, ids.wsA)).status, 403);
     assert.equal((await apiGet("/dashboard/team-status", tokens.hr, ids.wsA)).status, 403);
     assert.equal((await apiGet("/dashboard/team-workload?myTeamOnly=true", tokens.emp, ids.wsA)).status, 403);
@@ -769,10 +589,9 @@ describe("Dashboard Redesign API: permissions, scopes, privacy & parity", () => 
     assert.equal(riskIds.includes(createdTaskIds.empDoneToday), false, "DONE task excluded");
     assert.equal(riskIds.includes(createdTaskIds.team2Task), false, "Team2 task MUST NOT leak");
 
-    // On Leave includes hr (team1), Not Punched In includes admin (team1) NOT emp2 (team2)
-    assert.ok(mgrStatus.body.data.onLeave.some((m: any) => m.id === ids.hr));
-    assert.ok(mgrStatus.body.data.notPunchedIn.some((m: any) => m.id === ids.admin));
-    assert.equal(mgrStatus.body.data.notPunchedIn.some((m: any) => m.id === ids.emp2), false);
+    // HR attendance/leaves removed -> arrays remain empty
+    assert.deepEqual(mgrStatus.body.data.onLeave, []);
+    assert.deepEqual(mgrStatus.body.data.notPunchedIn, []);
 
     // Admin with team1 calling myTeamOnly=true sees ONLY team1!
     const admWorkload = await apiGet("/dashboard/team-workload?myTeamOnly=true", tokens.admin, ids.wsA);
@@ -781,45 +600,17 @@ describe("Dashboard Redesign API: permissions, scopes, privacy & parity", () => 
     assert.equal(admWorkload.body.data[0].name, `Team Alpha ${tag}`);
   });
 
-  test("Pending Approvals gates leaves and reimbursements independently", async () => {
-    // Employee & Manager -> 403
-    assert.equal((await apiGet("/dashboard/pending-approvals", tokens.emp, ids.wsA)).status, 403);
-    assert.equal((await apiGet("/dashboard/pending-approvals", tokens.mgr, ids.wsA)).status, 403);
-
-    // HR: sees leaves, reimbursements is null
-    const hrApp = await apiGet("/dashboard/pending-approvals", tokens.hr, ids.wsA);
-    assert.equal(hrApp.status, 200);
-    assert.equal(hrApp.body.data.leaves.pendingCount, 1);
-    assert.equal(hrApp.body.data.reimbursements, null);
-
-    // Admin: sees both leaves and reimbursements (pending + approved-for-pay)
-    const admApp = await apiGet("/dashboard/pending-approvals", tokens.admin, ids.wsA);
-    assert.equal(admApp.status, 200);
-    assert.equal(admApp.body.data.leaves.pendingCount, 1);
-    assert.equal(admApp.body.data.reimbursements.pendingCount, 1);
-    assert.equal(admApp.body.data.reimbursements.awaitingPaymentCount, 1);
-    assert.equal(admApp.body.data.reimbursements.totalActionable, 2);
-  });
-
   test("Upcoming Highlights & cross-workspace isolation", async () => {
     const empHl = await apiGet("/dashboard/upcoming-highlights", tokens.emp, ids.wsA);
     assert.equal(empHl.status, 200);
-    // Sees WS A holiday only
-    assert.equal(empHl.body.data.holidays.some((h: any) => h.id === createdHolidayIds.wsAHoliday), true);
-    assert.equal(empHl.body.data.holidays.some((h: any) => h.id === createdHolidayIds.wsBHoliday), false);
-    // Sees ONLY own announcement
-    assert.equal(empHl.body.data.announcements.some((a: any) => a.id === createdNotifIds.empAnn), true);
-    assert.equal(empHl.body.data.announcements.some((a: any) => a.id === createdNotifIds.otherUserAnn), false);
-    assert.equal(empHl.body.data.announcements.some((a: any) => a.id === createdNotifIds.wsBAnn), false);
+    // Holidays and announcements removed in Origin CRM
+    assert.deepEqual(empHl.body.data.holidays, []);
+    assert.deepEqual(empHl.body.data.announcements, []);
 
     // WS B cannot see WS A items
     const wsBMyDay = await apiGet("/dashboard/my-day", tokens.wsB, ids.wsB);
     assert.equal(wsBMyDay.status, 200);
     assert.equal(wsBMyDay.body.data.overdue.some((t: any) => t.id === createdTaskIds.empOverdue), false);
     assert.equal(wsBMyDay.body.data.events.some((e: any) => e.id === createdEventIds.empPrivateToday), false);
-    const wsBApp = await apiGet("/dashboard/pending-approvals", tokens.wsB, ids.wsB);
-    assert.equal(wsBApp.status, 200);
-    assert.equal(wsBApp.body.data.leaves.pendingCount, 1);
-    assert.equal(wsBApp.body.data.reimbursements.pendingCount, 1);
   });
 });

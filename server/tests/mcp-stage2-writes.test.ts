@@ -22,8 +22,6 @@ import {
   tasks,
   taskComments,
   userEvents,
-  leaves,
-  leaveTypes,
   activityLogs,
   mcpSettings,
   mcpOauthClients,
@@ -132,7 +130,6 @@ test("MCP Stage 2: write tools, dual kill switches, read/write consent, @everyon
   const wsId = uuidv4();
   const roleId = uuidv4();
   const adminId = uuidv4();
-  const leaveTypeId = uuidv4();
   const uniq = Date.now();
   let dcrClientId: string | null = null;
 
@@ -179,16 +176,6 @@ test("MCP Stage 2: write tools, dual kill switches, read/write consent, @everyon
       workspaceId: wsId,
       userId: adminId,
       roleId,
-    });
-    await db.insert(leaveTypes).values({
-      id: leaveTypeId,
-      workspaceId: wsId,
-      name: "Casual Leave",
-      color: "#10b981",
-      isPaid: true,
-      defaultDays: 12,
-      requiresApproval: true,
-      isActive: true,
     });
 
     const adminJwt = generateTokens({
@@ -248,7 +235,7 @@ test("MCP Stage 2: write tools, dual kill switches, read/write consent, @everyon
     });
     const envOffTok = await issueToken(true);
     const envOffTools = await mcpRpc(baseUrl, envOffTok, "tools/list");
-    assert.equal(envOffTools.json.result.tools.length, 10, "No write tools when MCP_WRITES_ENABLED unset");
+    assert.equal(envOffTools.json.result.tools.length, 6, "No write tools when MCP_WRITES_ENABLED unset");
 
     // 2. Enable MCP_WRITES_ENABLED=true, test workspace toggle OFF blocks writes
     process.env.MCP_WRITES_ENABLED = "true";
@@ -261,7 +248,7 @@ test("MCP Stage 2: write tools, dual kill switches, read/write consent, @everyon
     });
     const wsOffTok = await issueToken(true);
     const wsOffTools = await mcpRpc(baseUrl, wsOffTok, "tools/list");
-    assert.equal(wsOffTools.json.result.tools.length, 10, "No write tools when workspace writesEnabled=false");
+    assert.equal(wsOffTools.json.result.tools.length, 6, "No write tools when workspace writesEnabled=false");
 
     // Turn workspace writes ON
     await req(baseUrl, "PATCH", "/api/mcp/settings", {
@@ -272,14 +259,14 @@ test("MCP Stage 2: write tools, dual kill switches, read/write consent, @everyon
     // 3. Separate read-only vs read+write consent
     const readOnlyTok = await issueToken(false);
     const readOnlyTools = await mcpRpc(baseUrl, readOnlyTok, "tools/list");
-    assert.equal(readOnlyTools.json.result.tools.length, 10, "Read-only token must NEVER see write tools");
+    assert.equal(readOnlyTools.json.result.tools.length, 6, "Read-only token must NEVER see write tools");
 
     const rwTok = await issueToken(true);
     const rwToolsResp = await mcpRpc(baseUrl, rwTok, "tools/list");
     const rwTools = rwToolsResp.json.result.tools as any[];
-    assert.equal(rwTools.length, 16, "Read+write token should expose 10 read + 6 write tools");
+    assert.equal(rwTools.length, 11, "Read+write token should expose 6 read + 5 write tools");
     const byName = new Map(rwTools.map((t) => [t.name, t]));
-    for (const cname of ["create_task", "create_subtask", "add_task_comment", "create_calendar_event", "apply_leave"]) {
+    for (const cname of ["create_task", "create_subtask", "add_task_comment", "create_calendar_event"]) {
       assert.equal(byName.get(cname).annotations.idempotentHint, false);
       assert.equal(byName.get(cname).annotations.readOnlyHint, false);
     }
@@ -361,7 +348,7 @@ test("MCP Stage 2: write tools, dual kill switches, read/write consent, @everyon
     });
     assert.ok(!okComment.json.result.isError);
 
-    // 8. create_calendar_event (tomorrow) & apply_leave
+    // 8. create_calendar_event (tomorrow)
     const tomorrowIso = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
     const ev = await mcpRpc(baseUrl, rwTok, "tools/call", {
       name: "create_calendar_event",
@@ -372,17 +359,6 @@ test("MCP Stage 2: write tools, dual kill switches, read/write consent, @everyon
       },
     });
     assert.ok(!ev.json.result.isError, `create_calendar_event failed: ${ev.text}`);
-
-    const lv = await mcpRpc(baseUrl, rwTok, "tools/call", {
-      name: "apply_leave",
-      arguments: {
-        leaveTypeId,
-        startDate: tomorrowIso,
-        endDate: tomorrowIso,
-        reason: "Personal day via AI",
-      },
-    });
-    assert.ok(!lv.json.result.isError, `apply_leave failed: ${lv.text}`);
 
     // 9. Stuck IN_PROGRESS recovery when entity WAS ALREADY SAVED -> MUST recover without duplicate!
     const stuckTitle = "Already Saved Stuck Task";
@@ -489,7 +465,7 @@ test("MCP Stage 2: write tools, dual kill switches, read/write consent, @everyon
       body: { writesEnabled: false },
     });
     const afterOff = await mcpRpc(baseUrl, rwTok, "tools/list");
-    assert.equal(afterOff.json.result.tools.length, 10, "Disabling writes must hide write tools immediately");
+    assert.equal(afterOff.json.result.tools.length, 6, "Disabling writes must hide write tools immediately");
   } finally {
     server.close();
     if (prevEnabled === undefined) delete process.env.MCP_ENABLED;
@@ -513,8 +489,6 @@ test("MCP Stage 2: write tools, dual kill switches, read/write consent, @everyon
       await db.delete(mcpAuditLogs).where(eq(mcpAuditLogs.clientIdHash, h));
     }
     await db.delete(activityLogs).where(eq(activityLogs.workspaceId, wsId));
-    await db.delete(leaves).where(eq(leaves.workspaceId, wsId));
-    await db.delete(leaveTypes).where(eq(leaveTypes.workspaceId, wsId));
     await db.delete(userEvents).where(eq(userEvents.workspaceId, wsId));
     await db.delete(tasks).where(eq(tasks.workspaceId, wsId));
     await db.delete(workspaceMembers).where(eq(workspaceMembers.workspaceId, wsId));

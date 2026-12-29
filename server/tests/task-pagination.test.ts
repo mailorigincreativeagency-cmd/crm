@@ -133,7 +133,6 @@ describe("Phase 1 Task Pagination, Sub-task Grouping, Kanban Load More, Calendar
 
     await db.insert(rolePermissions).values([
       { roleId: ids.roleAdmin, permissionId: need("user_management") },
-      { roleId: ids.roleAdmin, permissionId: need("hr_dashboard") },
       { roleId: ids.roleAdmin, permissionId: need("my_tasks") },
       { roleId: ids.roleMgr, permissionId: need("team_management") },
       { roleId: ids.roleMgr, permissionId: need("my_tasks") },

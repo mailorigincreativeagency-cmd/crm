@@ -36,9 +36,6 @@ import {
   teams,
   tasks,
   taskAssignees,
-  attendanceSettings,
-  leaveTypes,
-  leaves,
 } from "../src/db/schema";
 import { generateTokens } from "../src/utils/jwt";
 
@@ -66,10 +63,6 @@ const ids = {
   empB: uuidv4(),
   taskA1: uuidv4(),
   taskA2: uuidv4(),
-  leaveTypeA: uuidv4(),
-  leaveTypeB: uuidv4(),
-  leaveA1: uuidv4(),
-  leaveB: uuidv4(),
 };
 
 const tokens = {
@@ -114,16 +107,10 @@ before(async () => {
     "my_tasks",
     "kanban_board",
     "calendar",
-    "hr_dashboard",
-    "attendance",
-    "leave_management",
-    "leave_type_management",
-    "hr_calendar",
     "email_center",
     "team_management",
     "analytics",
     "user_management",
-    "workspaces",
     "role_management",
     "activity_logs",
   ];
@@ -167,8 +154,6 @@ before(async () => {
     "kanban_board",
     "calendar",
     "team_management",
-    "leave_management",
-    "attendance",
   ]);
   ids.employeeRole = await ensureRole("Employee", [
     "dashboard_access",
@@ -199,10 +184,6 @@ before(async () => {
   await db.insert(workspaces).values([
     { id: ids.wsA, name: `S2 Company A ${ids.wsA.slice(0, 6)}`, timezone: "UTC" },
     { id: ids.wsB, name: `S2 Company B ${ids.wsB.slice(0, 6)}`, timezone: "UTC" },
-  ]);
-  await db.insert(attendanceSettings).values([
-    { id: uuidv4(), workspaceId: ids.wsA, minimumPresentMinutes: 480, minimumHalfDayMinutes: 240 },
-    { id: uuidv4(), workspaceId: ids.wsB, minimumPresentMinutes: 480, minimumHalfDayMinutes: 240 },
   ]);
 
   await db.insert(teams).values([
@@ -239,15 +220,6 @@ before(async () => {
   await db.insert(taskAssignees).values([
     { id: uuidv4(), taskId: ids.taskA1, userId: ids.analystA },
     { id: uuidv4(), taskId: ids.taskA2, userId: ids.empA1 },
-  ]);
-
-  await db.insert(leaveTypes).values([
-    { id: ids.leaveTypeA, workspaceId: ids.wsA, name: "Annual A", color: "#3b82f6", defaultDays: 10, isPaid: true, requiresApproval: true, isActive: true },
-    { id: ids.leaveTypeB, workspaceId: ids.wsB, name: "Annual B", color: "#ef4444", defaultDays: 10, isPaid: true, requiresApproval: true, isActive: true },
-  ]);
-  await db.insert(leaves).values([
-    { id: ids.leaveA1, userId: ids.empA1, workspaceId: ids.wsA, leaveTypeId: ids.leaveTypeA, startDate: "2027-03-01", endDate: "2027-03-02", status: "PENDING", reason: "Trip" },
-    { id: ids.leaveB, userId: ids.empB, workspaceId: ids.wsB, leaveTypeId: ids.leaveTypeB, startDate: "2027-03-01", endDate: "2027-03-02", status: "PENDING", reason: "Private" },
   ]);
 
   tokens.adminA = generateTokens({ userId: ids.adminA, email: "", workspaceId: ids.wsA, roleId: ids.adminRole }).accessToken;
@@ -346,25 +318,13 @@ describe("Step 2: Remaining route permissions & cross-tenant IDORs", () => {
     assert.equal(res.status, 403);
   });
 
-  test("leaves & HR/email/attendance routes enforce permissions while self-service stays open", async () => {
-    // Employee blocked from management endpoints
-    assert.equal((await api("GET", "/api/leaves", { token: tokens.empA1, workspaceId: ids.wsA })).status, 403);
-    assert.equal((await api("GET", "/api/leaves/stats", { token: tokens.empA1, workspaceId: ids.wsA })).status, 403);
-    assert.equal((await api("PUT", `/api/leaves/${ids.leaveA1}`, { token: tokens.empA1, workspaceId: ids.wsA, body: { status: "APPROVED" } })).status, 403);
-    assert.equal((await api("POST", "/api/leaves", { token: tokens.empA1, workspaceId: ids.wsA, body: { userId: ids.empA2, leaveTypeId: ids.leaveTypeA, startDate: "2027-04-01", endDate: "2027-04-02", reason: "fake" } })).status, 403);
-    assert.equal((await api("POST", "/api/leave-types", { token: tokens.empA1, workspaceId: ids.wsA, body: { name: "Rogue" } })).status, 403);
-    assert.equal((await api("GET", "/api/hr-dashboard/kpi", { token: tokens.empA1, workspaceId: ids.wsA })).status, 403);
-    assert.equal((await api("GET", "/api/hr-calendar/events", { token: tokens.empA1, workspaceId: ids.wsA })).status, 403);
-    assert.equal((await api("GET", "/api/attendance", { token: tokens.empA1, workspaceId: ids.wsA })).status, 403);
+  test("email route enforces permissions and removed HR endpoints return 404", async () => {
+    // Employee blocked from email center templates
     assert.equal((await api("GET", "/api/email/templates", { token: tokens.empA1, workspaceId: ids.wsA })).status, 403);
-
-    // Admin A blocked from Company B leaves
-    assert.equal((await api("PUT", `/api/leaves/${ids.leaveB}`, { token: tokens.adminA, workspaceId: ids.wsA, body: { status: "APPROVED" } })).status, 404);
-    assert.equal((await api("DELETE", `/api/leaves/${ids.leaveB}`, { token: tokens.adminA, workspaceId: ids.wsA })).status, 404);
-
-    // Self-service still works for employees
-    assert.equal((await api("GET", "/api/leaves/my", { token: tokens.empA1, workspaceId: ids.wsA })).status, 200);
-    assert.equal((await api("GET", "/api/leaves/balance", { token: tokens.empA1, workspaceId: ids.wsA })).status, 200);
-    assert.equal((await api("GET", "/api/attendance/today-status/", { token: tokens.empA1, workspaceId: ids.wsA })).status, 200);
+    // Removed HR endpoints are no longer mounted
+    assert.equal((await api("GET", "/api/leaves", { token: tokens.empA1, workspaceId: ids.wsA })).status, 404);
+    assert.equal((await api("GET", "/api/hr-dashboard/kpi", { token: tokens.empA1, workspaceId: ids.wsA })).status, 404);
+    assert.equal((await api("GET", "/api/hr-calendar/events", { token: tokens.empA1, workspaceId: ids.wsA })).status, 404);
+    assert.equal((await api("GET", "/api/attendance", { token: tokens.empA1, workspaceId: ids.wsA })).status, 404);
   });
 });

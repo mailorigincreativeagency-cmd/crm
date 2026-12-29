@@ -36,12 +36,6 @@ import {
   taskAssignees,
   taskAttachments,
   activityLogs,
-  attendance,
-  leaves,
-  leaveTypes,
-  reimbursementExpenseTypes,
-  reimbursements,
-  reimbursementAttachments,
 } from "../src/db/schema";
 import { generateTokens } from "../src/utils/jwt";
 import { getWorkspaceDateString, getUTCFromLocal } from "../src/utils/timezone";
@@ -224,18 +218,13 @@ describe("Phase 2: Compression safety, batched live-activity, grouped HR charts 
     await db.insert(rolePermissions).values([
       { roleId: ids.roleAdmin, permissionId: need("user_management") },
       { roleId: ids.roleAdmin, permissionId: need("team_management") },
-      { roleId: ids.roleAdmin, permissionId: need("hr_dashboard") },
       { roleId: ids.roleAdmin, permissionId: need("my_tasks") },
       { roleId: ids.roleAdmin, permissionId: need("activity_logs") },
-      { roleId: ids.roleAdmin, permissionId: need("reimbursements.approve") },
-      { roleId: ids.roleHr, permissionId: need("hr_dashboard") },
-      { roleId: ids.roleHr, permissionId: need("leave_management") },
+      { roleId: ids.roleHr, permissionId: need("dashboard_access") },
       { roleId: ids.roleMgr, permissionId: need("team_management") },
       { roleId: ids.roleMgr, permissionId: need("my_tasks") },
       { roleId: ids.roleEmp, permissionId: need("my_tasks") },
-      { roleId: ids.roleEmp, permissionId: need("reimbursements.view") },
       { roleId: ids.roleWsB, permissionId: need("user_management") },
-      { roleId: ids.roleWsB, permissionId: need("hr_dashboard") },
     ]);
 
     await db.insert(teams).values([
@@ -396,39 +385,6 @@ describe("Phase 2: Compression safety, batched live-activity, grouped HR charts 
       },
     ]);
 
-    // Reimbursement claim & attachment for compression bypass test
-    await db.insert(reimbursementExpenseTypes).values({
-      id: ids.expType,
-      workspaceId: ids.wsA,
-      name: `P2 Travel ${tag}`,
-      code: `P2T-${tag}`,
-    });
-    await db.insert(reimbursements).values({
-      id: ids.reimbClaim,
-      workspaceId: ids.wsA,
-      employeeId: ids.emp,
-      claimNumber: `P2-CLM-${tag}`,
-      expenseTypeId: ids.expType,
-      title: "P2 Receipt Claim",
-      description: "Test",
-      amount: "100.00",
-      currency: "INR",
-      expenseDate: todayIso,
-      paymentMethod: "UPI",
-      status: "PENDING",
-    });
-    await db.insert(reimbursementAttachments).values({
-      id: ids.reimbAtt,
-      reimbursementId: ids.reimbClaim,
-      name: reimbFilename,
-      storageKey: reimbFilename,
-      url: `/api/reimbursements/files/${reimbFilename}`,
-      mimeType: "image/png",
-      sizeBytes: SAMPLE_PNG.length,
-      attachmentType: "RECEIPT",
-      uploadedById: ids.emp,
-    });
-
     // Mixed-entity activity logs to verify batched getLiveActivity() target resolution & visibility
     const tBase = Date.now();
     await db.insert(activityLogs).values([
@@ -503,56 +459,12 @@ describe("Phase 2: Compression safety, batched live-activity, grouped HR charts 
         createdAt: new Date(tBase - 7000),
       },
     ]);
-
-    // Attendance & leave rows for grouped HR chart verification
-    await db.insert(attendance).values([
-      { id: uuidv4(), workspaceId: ids.wsA, userId: ids.emp, date: todayIso, status: "PRESENT", totalMinutes: 480 },
-      { id: uuidv4(), workspaceId: ids.wsA, userId: ids.mgr, date: todayIso, status: "LATE", totalMinutes: 420 },
-      { id: uuidv4(), workspaceId: ids.wsA, userId: ids.emp2, date: todayIso, status: "ABSENT", totalMinutes: 0 },
-      { id: uuidv4(), workspaceId: ids.wsA, userId: ids.emp, date: yesterdayIso, status: "PRESENT", totalMinutes: 480 },
-      { id: uuidv4(), workspaceId: ids.wsA, userId: ids.mgr, date: yesterdayIso, status: "ABSENT", totalMinutes: 0 },
-      // wsB row must NEVER leak into wsA HR charts
-      { id: uuidv4(), workspaceId: ids.wsB, userId: ids.wsBUser, date: todayIso, status: "PRESENT", totalMinutes: 480 },
-    ]);
-
-    await db.insert(leaveTypes).values([
-      { id: ids.leaveType1, workspaceId: ids.wsA, name: `Casual-${tag}`, color: "#3b82f6", defaultDays: 12, isActive: true },
-      { id: ids.leaveType2, workspaceId: ids.wsA, name: `Sick-${tag}`, color: "#ef4444", defaultDays: 6, isActive: true },
-    ]);
-    await db.insert(leaves).values([
-      {
-        id: uuidv4(),
-        workspaceId: ids.wsA,
-        userId: ids.emp,
-        leaveTypeId: ids.leaveType1,
-        startDate: todayIso,
-        endDate: todayIso,
-        status: "APPROVED",
-        reason: "Test casual",
-      },
-      {
-        id: uuidv4(),
-        workspaceId: ids.wsA,
-        userId: ids.emp2,
-        leaveTypeId: ids.leaveType2,
-        startDate: shiftIso(todayIso, -40),
-        endDate: shiftIso(todayIso, -38),
-        status: "APPROVED",
-        reason: "Test sick prev month",
-      },
-    ]);
   });
 
   after(async () => {
     try {
       await db.delete(activityLogs).where(inArray(activityLogs.workspaceId, [ids.wsA, ids.wsB]));
-      await db.delete(reimbursementAttachments).where(eq(reimbursementAttachments.reimbursementId, ids.reimbClaim));
-      await db.delete(reimbursements).where(inArray(reimbursements.workspaceId, [ids.wsA, ids.wsB]));
-      await db.delete(reimbursementExpenseTypes).where(eq(reimbursementExpenseTypes.workspaceId, ids.wsA));
       await db.delete(taskAttachments).where(eq(taskAttachments.workspaceId, ids.wsA));
-      await db.delete(attendance).where(inArray(attendance.workspaceId, [ids.wsA, ids.wsB]));
-      await db.delete(leaves).where(inArray(leaves.workspaceId, [ids.wsA, ids.wsB]));
-      await db.delete(leaveTypes).where(inArray(leaveTypes.workspaceId, [ids.wsA, ids.wsB]));
       await db.delete(taskAssignees).where(
         inArray(taskAssignees.taskId, [
           ids.taskOverdueEmp,
@@ -613,7 +525,7 @@ describe("Phase 2: Compression safety, batched live-activity, grouped HR charts 
     assert.equal(optOut.headers["content-encoding"], undefined);
   });
 
-  test("Compression does NOT break login (JSON + Set-Cookie), avatar images, reimbursement files, or task attachment downloads/Range", async () => {
+  test("Compression does NOT break login (JSON + Set-Cookie), avatar images, or task attachment downloads/Range", async () => {
     // 1. Login with Accept-Encoding: gzip
     const loginBody = JSON.stringify({
       email: `p2-adm-${tag}@test.local`,
@@ -652,17 +564,7 @@ describe("Phase 2: Compression safety, batched live-activity, grouped HR charts 
     assert.equal(avatarRes.headers["content-encoding"], undefined, "Avatar must skip compression");
     assert.deepEqual(avatarRes.raw, SAMPLE_PNG);
 
-    // 3. Reimbursement file (never compressed, exact bytes — accessed by owning employee)
-    const reimbRes = await rawRequest("GET", `/api/reimbursements/files/${reimbFilename}`, {
-      Authorization: `Bearer ${tokens.emp}`,
-      "x-workspace-id": ids.wsA,
-      "Accept-Encoding": "gzip, br",
-    });
-    assert.equal(reimbRes.status, 200);
-    assert.equal(reimbRes.headers["content-encoding"], undefined, "Reimbursement file must skip compression");
-    assert.deepEqual(reimbRes.raw, SAMPLE_PNG);
-
-    // 4. Task attachment full download (never compressed even though mime is text/plain > 1 KB!)
+    // 3. Task attachment full download (never compressed even though mime is text/plain > 1 KB!)
     const attFull = await rawRequest("GET", `/api/tasks/attachments/${ids.taskAttId}/file`, {
       Authorization: `Bearer ${tokens.emp}`,
       "x-workspace-id": ids.wsA,
@@ -698,7 +600,7 @@ describe("Phase 2: Compression safety, batched live-activity, grouped HR charts 
 
     const expectations = [
       { role: "admin", token: tokens.admin, ws: ids.wsA, expectedOverdue: 4, canTeam: true, canWs: true },
-      { role: "hr", token: tokens.hr, ws: ids.wsA, expectedOverdue: 0, canTeam: false, canWs: true },
+      { role: "hr", token: tokens.hr, ws: ids.wsA, expectedOverdue: 0, canTeam: false, canWs: false },
       { role: "mgr", token: tokens.mgr, ws: ids.wsA, expectedOverdue: 1, canTeam: true, canWs: false },
       { role: "emp", token: tokens.emp, ws: ids.wsA, expectedOverdue: 2, canTeam: false, canWs: false },
       { role: "wsB", token: tokens.wsB, ws: ids.wsB, expectedOverdue: 1, canTeam: false, canWs: true },
@@ -787,55 +689,5 @@ describe("Phase 2: Compression safety, batched live-activity, grouped HR charts 
     const mgr = await getAct(tokens.mgr, ids.wsA);
     assert.equal(mgr.status, 200);
     assert.equal(mgr.body.data.some((a: any) => a.actionTitle === "updated secret task"), false);
-  });
-
-  test("Grouped HR Dashboard getChartData returns exact daily attendance & 6-month leave trends isolated by workspace", async () => {
-    const r = await rawRequest(
-      "GET",
-      `/api/hr-dashboard/charts?dateFrom=${yesterdayIso}&dateTo=${todayIso}`,
-      {
-        Authorization: `Bearer ${tokens.hr}`,
-        "x-workspace-id": ids.wsA,
-        "Accept-Encoding": "gzip",
-      },
-    );
-    assert.equal(r.status, 200);
-    const buf = decodeBody(r.raw, r.headers["content-encoding"] as string | undefined);
-    const json = JSON.parse(buf.toString("utf8"));
-    assert.equal(json.success, true);
-
-    const trend = json.data.attendanceTrend as any[];
-    // Pure calendar math in IST (+05:30): dateFrom=yesterday..dateTo=today returns EXACTLY 2 days,
-    // starting at todayIso and NEVER shifting to tomorrow due to T23:59:59Z!
-    const formatLabel = (iso: string) => {
-      const [y, m, d] = iso.split("-").map(Number);
-      return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", {
-        day: "2-digit",
-        month: "short",
-        timeZone: "UTC",
-      });
-    };
-    const tomorrowIso = shiftIso(todayIso, 1);
-    assert.equal(trend.length, 2, `Expected exactly 2 days, got ${JSON.stringify(trend)}`);
-    assert.equal(trend[0].date, formatLabel(todayIso), "End date must NOT shift to tomorrow in IST");
-    assert.equal(trend[1].date, formatLabel(yesterdayIso));
-    assert.equal(trend.some((t) => t.date === formatLabel(tomorrowIso)), false, "Tomorrow must NEVER appear");
-    // Today: emp PRESENT + mgr LATE = 2 present, emp2 ABSENT = 1 absent (wsB excluded!)
-    assert.equal(trend[0].present, 2);
-    assert.equal(trend[0].absent, 1);
-    // Yesterday: emp PRESENT = 1 present, mgr ABSENT = 1 absent
-    assert.equal(trend[1].present, 1);
-    assert.equal(trend[1].absent, 1);
-
-    // Today's leave count = 1 (Casual)
-    assert.equal(json.data.todayLeaveCount, 1);
-
-    // 6-month leave trend contains 6 monthly buckets and sums both approved leaves across months
-    assert.equal(json.data.monthlyLeaveTrend.length, 6);
-    const totalAcross6Months = json.data.monthlyLeaveTrend.reduce(
-      (sum: number, m: any) => sum + Number(m.total || 0),
-      0,
-    );
-    assert.equal(totalAcross6Months, 2);
   });
 });

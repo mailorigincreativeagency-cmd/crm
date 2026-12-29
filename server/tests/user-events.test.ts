@@ -26,8 +26,6 @@ import {
   rolePermissions,
   workspaceMembers,
   teams,
-  attendanceSettings,
-  workspaceHolidays,
   userEvents,
   userEventInvitees,
   notifications,
@@ -145,22 +143,6 @@ before(async () => {
     { id: ids.team1, workspaceId: ids.wsA, name: "Events Team" },
   ]);
 
-  // Configure Sunday (0) as weekly off + one holiday
-  await db.insert(attendanceSettings).values({
-    id: uuidv4(),
-    workspaceId: ids.wsA,
-    weeklyOffDays: "0",
-    missedPunchInEnabled: false,
-    missedPunchInTime: "11:30",
-  });
-
-  await db.insert(workspaceHolidays).values({
-    id: uuidv4(),
-    workspaceId: ids.wsA,
-    holidayDate: findNextWeekdayIso(2, 3), // Tuesday
-    name: "Founders Day",
-  });
-
   const userMgmtPerm = await ensurePerm("user_management", "users");
   const teamMgmtPerm = await ensurePerm("team_management", "teams");
 
@@ -241,8 +223,6 @@ after(async () => {
       .where(inArray(userEventInvitees.eventId, wsEvs.map((e) => e.id)));
     await db.delete(userEvents).where(inArray(userEvents.workspaceId, [ids.wsA, ids.wsB]));
   }
-  await db.delete(workspaceHolidays).where(inArray(workspaceHolidays.workspaceId, [ids.wsA, ids.wsB]));
-  await db.delete(attendanceSettings).where(inArray(attendanceSettings.workspaceId, [ids.wsA, ids.wsB]));
   await db.delete(workspaceMembers).where(inArray(workspaceMembers.workspaceId, [ids.wsA, ids.wsB]));
   await db.delete(teams).where(inArray(teams.workspaceId, [ids.wsA, ids.wsB]));
   await db
@@ -275,117 +255,67 @@ after(async () => {
   }
 });
 
-describe("Migration 0017 & Rollback on latin1_swedish_ci parent tables", () => {
-  test("0017 matches latin1 FKs, stores emoji/₹/Hindi in utf8mb4, cascades delete, and rolls back cleanly", async () => {
+describe("Baseline SQL user_events schema (utf8mb4 & cascade)", () => {
+  test("baseline.sql creates user_events/user_event_invitees in utf8mb4_unicode_ci, stores emoji/₹/Hindi, and cascades delete", async () => {
     const conn = await mysql.createConnection(process.env.DATABASE_URL!);
     const sfx = uuidv4().replace(/-/g, "").slice(0, 8);
-    const wsTbl = `tmp_ue_ws_${sfx}`;
-    const uTbl = `tmp_ue_u_${sfx}`;
-    const evTbl = `tmp_ue_ev_${sfx}`;
-    const invTbl = `tmp_ue_inv_${sfx}`;
-
-    const upRaw = fs.readFileSync(
-      path.join(__dirname, "../drizzle/0017_user_events.sql"),
-      "utf8",
-    );
-    const downRaw = fs.readFileSync(
-      path.join(__dirname, "../drizzle/rollback_0017_user_events.sql"),
-      "utf8",
-    );
-
-    const adapt = (raw: string) =>
-      raw
-        .split(/\r?\n/)
-        .filter((l) => !l.trim().startsWith("--"))
-        .join("\n")
-        .replace(/`user_events`/g, `\`${evTbl}\``)
-        .replace(/`user_event_invitees`/g, `\`${invTbl}\``)
-        .replace(/`workspaces`/g, `\`${wsTbl}\``)
-        .replace(/`users`/g, `\`${uTbl}\``)
-        .replace(/`fk_ue_workspace`/g, `\`fk_${sfx}_ws\``)
-        .replace(/`fk_ue_creator`/g, `\`fk_${sfx}_cr\``)
-        .replace(/`fk_uei_event`/g, `\`fk_${sfx}_ev\``)
-        .replace(/`fk_uei_user`/g, `\`fk_${sfx}_u\``)
-        .replace(/`ue_ws_date_idx`/g, `\`idx_${sfx}_wd\``)
-        .replace(/`ue_ws_creator_idx`/g, `\`idx_${sfx}_wc\``)
-        .replace(/`ue_reminder_due_idx`/g, `\`idx_${sfx}_rd\``)
-        .replace(/`uei_event_user_unique`/g, `\`uq_${sfx}_eu\``)
-        .replace(/`uei_user_idx`/g, `\`idx_${sfx}_ui\``);
+    const wsIdTmp = `tmp-ue-ws-${sfx}`;
+    const u1 = `tmp-ue-u1-${sfx}`;
+    const u2 = `tmp-ue-u2-${sfx}`;
+    const evId = `tmp-ue-ev-${sfx}`;
 
     try {
-      await conn.query(`
-        CREATE TABLE \`${wsTbl}\` (
-          \`id\` varchar(36) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL,
-          PRIMARY KEY (\`id\`)
-        ) ENGINE=InnoDB DEFAULT CHARSET=latin1 COLLATE=latin1_swedish_ci;
-      `);
-      await conn.query(`
-        CREATE TABLE \`${uTbl}\` (
-          \`id\` varchar(36) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL,
-          PRIMARY KEY (\`id\`)
-        ) ENGINE=InnoDB DEFAULT CHARSET=latin1 COLLATE=latin1_swedish_ci;
-      `);
+      const baselineSql = fs.readFileSync(
+        path.join(__dirname, "../sql/baseline.sql"),
+        "utf8",
+      );
+      assert.match(baselineSql, /CREATE TABLE IF NOT EXISTS `user_events`/);
+      assert.match(baselineSql, /CREATE TABLE IF NOT EXISTS `user_event_invitees`/);
 
-      for (const stmt of adapt(upRaw).split(";").map((s) => s.trim()).filter(Boolean)) {
-        await conn.query(stmt);
-      }
-
-      // Check collations on FK columns vs text columns
       const [cols]: any = await conn.query(
         `SELECT COLUMN_NAME, COLLATION_NAME FROM information_schema.COLUMNS
-         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME IN ('workspace_id', 'created_by_id', 'title', 'description')`,
-        [evTbl],
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_events' AND COLUMN_NAME IN ('workspace_id', 'created_by_id', 'title', 'description')`,
       );
       const colMap = new Map<string, string>(cols.map((c: any) => [c.COLUMN_NAME, c.COLLATION_NAME]));
-      assert.equal(colMap.get("workspace_id"), "latin1_swedish_ci");
-      assert.equal(colMap.get("created_by_id"), "latin1_swedish_ci");
+      assert.equal(colMap.get("workspace_id"), "utf8mb4_unicode_ci");
+      assert.equal(colMap.get("created_by_id"), "utf8mb4_unicode_ci");
       assert.equal(colMap.get("title"), "utf8mb4_unicode_ci");
       assert.equal(colMap.get("description"), "utf8mb4_unicode_ci");
 
       // Insert emoji + ₹ + Hindi safely
-      const evId = uuidv4();
-      await conn.query(`INSERT INTO \`${wsTbl}\` (id) VALUES ('ws1')`);
-      await conn.query(`INSERT INTO \`${uTbl}\` (id) VALUES ('u1'), ('u2')`);
+      await conn.query(`INSERT INTO \`workspaces\` (id, name) VALUES (?, 'Tmp UE WS')`, [wsIdTmp]);
       await conn.query(
-        `INSERT INTO \`${evTbl}\` (id, workspace_id, created_by_id, title, description, event_date, is_all_day)
-         VALUES (?, 'ws1', 'u1', ?, ?, '2026-12-30', 1)`,
-        [evId, "मीटिंग 🎉 ₹500", "Charcha चर्चा 🚀"],
+        `INSERT INTO \`users\` (id, email, name, password, is_active, email_verified) VALUES (?, ?, 'U1', '', 'Active', 1), (?, ?, 'U2', '', 'Active', 1)`,
+        [u1, `u1-${sfx}@test.local`, u2, `u2-${sfx}@test.local`],
       );
       await conn.query(
-        `INSERT INTO \`${invTbl}\` (id, event_id, user_id) VALUES (?, ?, 'u2')`,
-        [uuidv4(), evId],
+        `INSERT INTO \`user_events\` (id, workspace_id, created_by_id, title, description, event_date, is_all_day)
+         VALUES (?, ?, ?, ?, ?, '2026-12-30', 1)`,
+        [evId, wsIdTmp, u1, "मीटिंग 🎉 ₹500", "Charcha चर्चा 🚀"],
+      );
+      await conn.query(
+        `INSERT INTO \`user_event_invitees\` (id, event_id, user_id) VALUES (?, ?, ?)`,
+        [uuidv4(), evId, u2],
       );
 
-      const [saved]: any = await conn.query(`SELECT title, description FROM \`${evTbl}\` WHERE id = ?`, [evId]);
+      const [saved]: any = await conn.query(`SELECT title, description FROM \`user_events\` WHERE id = ?`, [evId]);
       assert.equal(saved[0].title, "मीटिंग 🎉 ₹500");
       assert.equal(saved[0].description, "Charcha चर्चा 🚀");
 
       // Cascade delete check
-      await conn.query(`DELETE FROM \`${evTbl}\` WHERE id = ?`, [evId]);
-      const [rem]: any = await conn.query(`SELECT id FROM \`${invTbl}\` WHERE event_id = ?`, [evId]);
+      await conn.query(`DELETE FROM \`user_events\` WHERE id = ?`, [evId]);
+      const [rem]: any = await conn.query(`SELECT id FROM \`user_event_invitees\` WHERE event_id = ?`, [evId]);
       assert.equal(rem.length, 0);
-
-      // Rollback cleanly
-      for (const stmt of adapt(downRaw).split(";").map((s) => s.trim()).filter(Boolean)) {
-        await conn.query(stmt);
-      }
-      const [left]: any = await conn.query(
-        `SELECT TABLE_NAME FROM information_schema.TABLES
-         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?, ?)`,
-        [evTbl, invTbl],
-      );
-      assert.equal(left.length, 0);
     } finally {
-      await conn.query(`DROP TABLE IF EXISTS \`${invTbl}\``);
-      await conn.query(`DROP TABLE IF EXISTS \`${evTbl}\``);
-      await conn.query(`DROP TABLE IF EXISTS \`${uTbl}\``);
-      await conn.query(`DROP TABLE IF EXISTS \`${wsTbl}\``);
+      await conn.query(`DELETE FROM \`user_events\` WHERE workspace_id = ?`, [wsIdTmp]);
+      await conn.query(`DELETE FROM \`workspaces\` WHERE id = ?`, [wsIdTmp]);
+      await conn.query(`DELETE FROM \`users\` WHERE id IN (?, ?)`, [u1, u2]);
       await conn.end();
     }
   });
 });
 
-describe("User Events: privacy, past guard, holiday warnings, notifications, reminders & timezones", () => {
+describe("User Events: privacy, past guard, week-off warnings, notifications, reminders & timezones", () => {
   test("All-day & timed schedule UTC computation in Asia/Kolkata (UTC+05:30)", () => {
     const allDay = computeEventScheduleUtc({
       eventDate: "2026-12-30",
@@ -435,7 +365,7 @@ describe("User Events: privacy, past guard, holiday warnings, notifications, rem
     });
     assert.equal(inactiveRes.status, 400);
 
-    // Holiday event succeeds WITH non-blocking warning
+    // Event on Tuesday succeeds (holidays removed in Origin CRM); moving to Sunday emits weekly off warning
     const createRes = await apiJson("POST", "/api/events", tokens.creator, ids.wsA, {
       title: "Quarterly Sync 🎉",
       description: "Discuss budget ₹10L",
@@ -447,7 +377,6 @@ describe("User Events: privacy, past guard, holiday warnings, notifications, rem
       inviteeIds: [ids.invitee],
     });
     assert.equal(createRes.status, 201);
-    assert.match(createRes.body.warning, /Founders Day/);
     const evId = createRes.body.data.id;
 
     // Wait briefly for async notification dispatch

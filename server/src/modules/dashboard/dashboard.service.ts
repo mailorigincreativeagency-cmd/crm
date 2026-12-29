@@ -1259,7 +1259,7 @@ export class DashboardService {
    * GET /api/dashboard/summary?range=7d|30d|90d&scope=self|team|workspace
    * - scope=self: strictly tasks created by or assigned to caller (never leaks others' tasks)
    * - scope=team: requires team_management, strictly actor's teamId (never whole workspace)
-   * - scope=workspace: requires hr_dashboard ONLY
+   * - scope=workspace: requires user_management
    */
   async getSummary(
     workspaceId: string,
@@ -1273,7 +1273,7 @@ export class DashboardService {
     const { range, days } = parseDashboardRange(rawRange);
     const scope = parseDashboardScope(rawScope);
 
-    if (scope === "workspace" && !userPermissions.includes("hr_dashboard")) {
+    if (scope === "workspace" && !userPermissions.includes("user_management")) {
       throw new AppError(
         "You do not have permission to view workspace-wide trends.",
         403,

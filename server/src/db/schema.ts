@@ -238,7 +238,10 @@ export const tasks = mysqlTable(
     updatedById: varchar("updated_by_id", { length: 36 }).references(
       () => users.id,
     ),
-    parentTaskId: varchar("parent_task_id", { length: 36 }),
+    parentTaskId: varchar("parent_task_id", { length: 36 }).references(
+      (): AnyMySqlColumn => tasks.id,
+      { onDelete: "cascade" },
+    ),
     crmEntityType: mysqlEnum("crm_entity_type", [
       "LEAD",
       "COMPANY",

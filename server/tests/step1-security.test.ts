@@ -37,7 +37,6 @@ import {
   teams,
   tasks,
   taskAssignees,
-  attendanceSettings,
 } from "../src/db/schema";
 import { generateTokens } from "../src/utils/jwt";
 import { EmailService } from "../src/modules/auth/email.service";
@@ -201,10 +200,6 @@ before(async () => {
     { id: ids.wsA, name: `Company A ${ids.wsA.slice(0, 6)}`, timezone: "UTC" },
     { id: ids.wsB, name: `Company B ${ids.wsB.slice(0, 6)}`, timezone: "UTC" },
   ]);
-  await db.insert(attendanceSettings).values([
-    { id: uuidv4(), workspaceId: ids.wsA, minimumPresentMinutes: 480, minimumHalfDayMinutes: 240 },
-    { id: uuidv4(), workspaceId: ids.wsB, minimumPresentMinutes: 480, minimumHalfDayMinutes: 240 },
-  ]);
 
   // Teams
   await db.insert(teams).values([
@@ -362,7 +357,7 @@ describe("1. authenticate middleware & x-workspace-id", () => {
     assert.equal(resB.body.data.workspaceId, ids.wsB);
   });
 
-  test("login, list workspaces, and create workspace still work", async () => {
+  test("login and list workspaces work while POST /api/workspaces is disabled (403)", async () => {
     const loginRes = await api("POST", "/api/auth/login", {
       body: { email: emails.adminA, password: PASSWORD },
     });
@@ -376,18 +371,10 @@ describe("1. authenticate middleware & x-workspace-id", () => {
     const newWsName = `New WS ${uuidv4().slice(0, 8)}`;
     const createRes = await api("POST", "/api/workspaces", {
       token: loginRes.body.data.accessToken,
-      body: { name: newWsName, description: "Created in test" },
+      body: { name: newWsName, description: "Blocked in Origin CRM" },
     });
-    assert.equal(createRes.status, 201);
-    const createdWsId = createRes.body.data.id;
-
-    // Newly created workspace is immediately usable via x-workspace-id
-    const meRes = await api("GET", "/api/auth/me", {
-      token: loginRes.body.data.accessToken,
-      workspaceId: createdWsId,
-    });
-    assert.equal(meRes.status, 200);
-    assert.equal(meRes.body.data.workspaceId, createdWsId);
+    assert.equal(createRes.status, 403);
+    assert.equal(createRes.body.error?.code, "WORKSPACE_CREATION_DISABLED");
   });
 });
 
@@ -684,7 +671,7 @@ describe("5. Sensitive logging removed", () => {
           confirmPassword: secretPw,
         },
       });
-      assert.ok(regRes.status === 201 || regRes.status === 400, `Unexpected status ${regRes.status}`);
+      assert.equal(regRes.status, 403, `Expected disabled registration 403, got ${regRes.status}`);
       assert.equal(
         logs.some((line) => line.includes(secretPw) || line.includes("Registration Input")),
         false,

@@ -669,15 +669,11 @@ describe("Phase 1B: Notifications, Preferences, Reminders & Daily Digest", () =>
       unread: 3,
       mentions: 1,
       tasks: 2,
-      hr: 1,
-      announcements: 1,
     });
 
     assert.equal((await getTab("unread")).total, 3);
     assert.equal((await getTab("mentions")).total, 1);
     assert.equal((await getTab("tasks")).total, 2);
-    assert.equal((await getTab("hr")).total, 1);
-    assert.equal((await getTab("announcements")).total, 1);
 
     // Cross-workspace user cannot mark assignee's notification unread
     const forbiddenUnread = await fetch(

@@ -2313,6 +2313,21 @@ export class TaskService {
         childComments = Number(cRow?.cnt ?? 0);
       }
 
+      const childIds = childRows.map((c) => c.id);
+      if (childIds.length > 0) {
+        await tx
+          .delete(taskAssignees)
+          .where(inArray(taskAssignees.taskId, childIds));
+        await tx
+          .delete(tasks)
+          .where(
+            and(
+              eq(tasks.workspaceId, workspaceId),
+              inArray(tasks.id, childIds),
+            ),
+          );
+      }
+
       await tx.delete(taskAssignees).where(eq(taskAssignees.taskId, taskId));
       await tx
         .delete(tasks)

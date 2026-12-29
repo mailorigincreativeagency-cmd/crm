@@ -179,6 +179,7 @@ before(async () => {
     title: "Duplicate Name Assignee Task",
     priority: "MEDIUM",
     status: "TODO",
+    dueDate: new Date(),
     createdById: ids.userA,
   });
   await db.insert(taskAssignees).values([
@@ -274,9 +275,9 @@ describe("Avatar Upload, Auth, Isolation & Assignee Mapping", () => {
     const staticAvatar = await fetch(`${baseUrl}/uploads/avatars/${fileA2}`);
     assert.equal(staticAvatar.status, 404);
 
-    // Public unauthenticated access to /uploads/reimbursements must be blocked (401)
+    // Removed /uploads/reimbursements endpoint must not be exposed (404)
     const reimbRes = await fetch(`${baseUrl}/uploads/reimbursements/${fixtureReimbFile}`);
-    assert.equal(reimbRes.status, 401);
+    assert.equal(reimbRes.status, 404);
 
     // Valid refreshToken cookie authorizes avatar view
     const viaCookie = await fetch(`${baseUrl}${urlA2}`, {
