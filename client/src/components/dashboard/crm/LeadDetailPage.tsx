@@ -4,8 +4,10 @@ import {
   ArrowLeft,
   ArrowRightLeft,
   Building2,
+  CalendarClock,
   Loader2,
   Mail,
+  MessageSquareText,
   Pencil,
   Phone,
   Trash2,
@@ -16,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Select,
   SelectContent,
@@ -51,6 +54,8 @@ import {
 import { useAuthStore } from "@/stores";
 import {
   ConfirmDeleteDialog,
+  LEAD_STATUS_OPTIONS,
+  LeadContactActions,
   LeadSourceBadge,
   LeadStatusBadge,
   formatDateTime,
@@ -59,7 +64,7 @@ import {
 import { LeadFormDialog } from "./LeadsPage";
 import { CrmActivitiesTimeline } from "./CrmActivitiesTimeline";
 import { CrmFollowUpsPanel } from "./CrmFollowUpsPanel";
-import { CrmConsentPanel } from "./CrmConsentPanel";
+import { CrmConsentPanel, CrmDndBadges } from "./CrmConsentPanel";
 import { useCrmConfig } from "@/hooks/useCrmConfig";
 
 function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
@@ -89,6 +94,9 @@ export default function LeadDetailPage() {
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [eraseOpen, setEraseOpen] = useState(false);
   const [eraseLoading, setEraseLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState<"details" | "timeline" | "notes" | "calls">("details");
+  const [timelineRefreshKey, setTimelineRefreshKey] = useState(0);
+  const [quickUpdating, setQuickUpdating] = useState(false);
 
   const user = useAuthStore((s) => s.user);
   const isAdmin = user?.role === "Admin";
@@ -238,6 +246,21 @@ export default function LeadDetailPage() {
     }
   };
 
+  const handleQuickUpdate = async (patch: { status?: string; ownerId?: string }) => {
+    if (!lead) return;
+    setQuickUpdating(true);
+    try {
+      const updated = await crmService.updateLead(lead.id, patch);
+      setLead(updated);
+      setTimelineRefreshKey((k) => k + 1);
+      toast.success(patch.status ? "Stage updated." : "Owner updated.");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to update lead."));
+    } finally {
+      setQuickUpdating(false);
+    }
+  };
+
   if (loading) {
     return (
       <SurfaceCard>
@@ -272,7 +295,7 @@ export default function LeadDetailPage() {
 
       <PageHeader
         title={lead.fullName}
-        badge={<LeadStatusBadge status={lead.status} />}
+        badge={<LeadStatusBadge status={lead.status} stages={leadStages} />}
         description={
           isEdu
             ? [lead.service, lead.intakeYear].filter(Boolean).join(" · ") ||
@@ -354,264 +377,449 @@ export default function LeadDetailPage() {
         </SurfaceCard>
       )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="space-y-4">
-          {isEdu && (
-            <>
-              <SurfaceCard className="space-y-3 p-4 sm:p-5">
-                <h2 className="text-sm font-semibold text-foreground">Student</h2>
-                <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-                  <DetailRow label="Phone" value={lead.phone} />
-                  <DetailRow label="Alternate Phone" value={lead.altPhone} />
-                  <DetailRow label="Email" value={lead.email} />
-                  <DetailRow label="Date of Birth" value={lead.dob} />
-                  <DetailRow label="City" value={lead.city} />
-                  <DetailRow label="State" value={lead.state} />
-                </dl>
-              </SurfaceCard>
-              <SurfaceCard className="space-y-3 p-4 sm:p-5">
-                <h2 className="text-sm font-semibold text-foreground">Guardian</h2>
-                <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-                  <DetailRow label="Name" value={lead.guardianName} />
-                  <DetailRow label="Relation" value={lead.guardianRelation} />
-                  <DetailRow label="Phone" value={lead.guardianPhone} />
-                  <DetailRow label="Email" value={lead.guardianEmail} />
-                  <DetailRow
-                    label="Consent"
-                    value={lead.guardianConsentStatus || "UNKNOWN"}
-                  />
-                </dl>
-              </SurfaceCard>
-              <SurfaceCard className="space-y-3 p-4 sm:p-5">
-                <h2 className="text-sm font-semibold text-foreground">Academics</h2>
-                <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-                  <DetailRow label="Last Qualification" value={lead.lastQualification} />
-                  <DetailRow label="Board / University" value={lead.boardUniversity} />
-                  <DetailRow
-                    label="Passing Year"
-                    value={lead.passingYear ? String(lead.passingYear) : null}
-                  />
-                  <DetailRow label="Marks / %" value={lead.marksPercent} />
-                </dl>
-              </SurfaceCard>
-              <SurfaceCard className="space-y-3 p-4 sm:p-5">
-                <h2 className="text-sm font-semibold text-foreground">Interest</h2>
-                <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-                  <DetailRow
-                    label="Course"
-                    value={
-                      lead.service ? (
-                        <Badge variant="secondary">{lead.service}</Badge>
-                      ) : null
-                    }
-                  />
-                  <DetailRow label="Level" value={lead.courseLevel} />
-                  <DetailRow
-                    label="Intake Year"
-                    value={lead.intakeYear ? String(lead.intakeYear) : null}
-                  />
-                  <DetailRow label="Preferred College" value={lead.preferredCollege} />
-                  <DetailRow label="Preferred City" value={lead.preferredCity} />
-                  <DetailRow
-                    label="Budget (internal)"
-                    value={
-                      lead.budget !== null &&
-                      lead.budget !== undefined &&
-                      lead.budget !== ""
-                        ? formatMoney(lead.budget, "INR")
-                        : null
-                    }
-                  />
-                </dl>
-              </SurfaceCard>
-            </>
-          )}
+      {/* Summary Card */}
+      <SurfaceCard className="p-4 sm:p-5">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-4 md:items-center">
+          <div>
+            <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Stage
+            </div>
+            <Select
+              value={lead.status}
+              disabled={quickUpdating}
+              onValueChange={(v) => void handleQuickUpdate({ status: v })}
+            >
+              <SelectTrigger className="h-9 w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(leadStages.length > 0
+                  ? leadStages
+                      .filter((s) => s.isActive || s.slug === lead.status)
+                      .map((s) => ({ value: s.slug, label: s.label }))
+                  : LEAD_STATUS_OPTIONS
+                ).map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
 
-          {isSales && (
-            <SurfaceCard className="space-y-4 p-4 sm:p-6">
-              <h2 className="text-base font-semibold text-foreground">Lead &amp; Company</h2>
-              <dl className="space-y-3 text-sm">
-                <div>
-                  <dt className="text-xs text-muted-foreground">Company</dt>
-                  <dd className="mt-0.5 flex items-center gap-1.5">
-                    <Building2 className="h-4 w-4 text-muted-foreground" />
-                    <span>{lead.companyName || "—"}</span>
-                  </dd>
-                </div>
-                <DetailRow label="Designation" value={lead.designation} />
-                <DetailRow label="Industry" value={lead.industry} />
-                <DetailRow label="Company Size" value={lead.companySize} />
-                <div>
-                  <dt className="text-xs text-muted-foreground">Email</dt>
-                  <dd className="mt-0.5 flex items-center gap-1.5 break-all">
-                    <Mail className="h-4 w-4 shrink-0 text-muted-foreground" />
-                    <span>{lead.email || "—"}</span>
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-muted-foreground">Phone</dt>
-                  <dd className="mt-0.5 flex items-center gap-1.5">
-                    <Phone className="h-4 w-4 text-muted-foreground" />
-                    <span>{lead.phone || "—"}</span>
-                  </dd>
-                </div>
-                {lead.altPhone && (
-                  <DetailRow label="Alternate Phone" value={lead.altPhone} />
+          <div>
+            <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              {isEdu ? "Counsellor" : isBpo ? "Agent" : "Owner"}
+            </div>
+            <Select
+              value={lead.ownerId || "__unassigned__"}
+              disabled={quickUpdating}
+              onValueChange={(v) => {
+                if (v !== "__unassigned__") void handleQuickUpdate({ ownerId: v });
+              }}
+            >
+              <SelectTrigger className="h-9 w-full">
+                <SelectValue placeholder="Unassigned" />
+              </SelectTrigger>
+              <SelectContent>
+                {!lead.ownerId && (
+                  <SelectItem value="__unassigned__">Unassigned</SelectItem>
                 )}
-                <DetailRow
-                  label="Location"
-                  value={[lead.city, lead.state].filter(Boolean).join(", ")}
-                />
-                <DetailRow
-                  label={terminology.service}
-                  value={
-                    lead.service ? <Badge variant="secondary">{lead.service}</Badge> : null
-                  }
-                />
-                <DetailRow
-                  label="Requirement"
-                  value={
-                    lead.requirement ? (
-                      <span className="whitespace-pre-wrap">{lead.requirement}</span>
-                    ) : null
-                  }
-                />
-                <DetailRow
-                  label="Expected Value"
-                  value={
-                    lead.expectedValue !== null &&
-                    lead.expectedValue !== undefined &&
-                    lead.expectedValue !== ""
-                      ? formatMoney(lead.expectedValue, "INR")
-                      : null
-                  }
-                />
-                <DetailRow label="Expected Close Date" value={lead.expectedCloseDate} />
-                <DetailRow
-                  label="Budget (internal)"
-                  value={
-                    lead.budget !== null &&
-                    lead.budget !== undefined &&
-                    lead.budget !== ""
-                      ? formatMoney(lead.budget, "INR")
-                      : null
-                  }
-                />
-              </dl>
-            </SurfaceCard>
-          )}
+                {owners.map((u) => (
+                  <SelectItem key={u.id} value={u.id}>
+                    {u.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
 
-          {isBpo && (
-            <SurfaceCard className="space-y-4 p-4 sm:p-6">
-              <h2 className="text-base font-semibold text-foreground">
-                Prospect &amp; Call Status
-              </h2>
-              <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-                <DetailRow label="Phone" value={lead.phone} />
-                <DetailRow label="Alternate Phone" value={lead.altPhone} />
-                <DetailRow label="Email" value={lead.email} />
-                <DetailRow
-                  label="Location"
-                  value={[lead.city, lead.state].filter(Boolean).join(", ")}
+          <div>
+            <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Next Follow-up
+            </div>
+            <div className="flex items-center gap-1.5 text-sm text-foreground">
+              <CalendarClock className="h-4 w-4 text-muted-foreground" />
+              <span>
+                {lead.nextFollowUpAt
+                  ? formatDateTime(lead.nextFollowUpAt)
+                  : "Not scheduled"}
+              </span>
+            </div>
+            {(lead.dndCall || lead.dndWhatsapp || lead.dndEmail || lead.consentStatus === "WITHDRAWN") && (
+              <div className="mt-1.5">
+                <CrmDndBadges
+                  consentStatus={lead.consentStatus}
+                  dndCall={lead.dndCall}
+                  dndWhatsapp={lead.dndWhatsapp}
+                  dndEmail={lead.dndEmail}
                 />
-                <DetailRow label="Client Account" value={lead.clientAccount} />
-                <DetailRow label="Campaign" value={lead.service} />
-                <DetailRow label="Preferred Language" value={lead.preferredLanguage} />
-                <DetailRow
-                  label="Call Outcome"
-                  value={lead.callOutcome?.replace(/_/g, " ")}
-                />
-                <DetailRow
-                  label="Attempts"
-                  value={String(lead.callAttempts ?? 0)}
-                />
-                <DetailRow
-                  label="Callback Time"
-                  value={lead.callbackAt ? formatDateTime(lead.callbackAt) : null}
-                />
-              </dl>
-            </SurfaceCard>
-          )}
-
-          <SurfaceCard className="space-y-3 p-4 sm:p-5">
-            <h2 className="text-sm font-semibold text-foreground">Follow-up</h2>
-            <dl className="space-y-3 text-sm">
-              <div>
-                <dt className="text-xs text-muted-foreground">Source</dt>
-                <dd className="mt-1">
-                  <LeadSourceBadge source={lead.source} />
-                </dd>
               </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">
-                  {isEdu ? "Counsellor" : isBpo ? "Agent" : "Owner"}
-                </dt>
-                <dd className="mt-1">
-                  {lead.owner ? (
-                    <div className="flex items-center gap-2">
-                      <UserAvatar
-                        name={lead.owner.name}
-                        avatar={lead.owner.avatar}
-                        size="xs"
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 md:justify-end">
+            <LeadContactActions
+              phone={lead.phone}
+              dndCall={lead.dndCall}
+              dndWhatsapp={lead.dndWhatsapp}
+              consentStatus={lead.consentStatus}
+              showLabels
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setActiveTab("calls")}
+              className="h-9 cursor-pointer gap-1.5"
+            >
+              <Phone className="h-3.5 w-3.5" />
+              Log Call
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setActiveTab("notes")}
+              className="h-9 cursor-pointer gap-1.5"
+            >
+              <MessageSquareText className="h-3.5 w-3.5" />
+              Add Note
+            </Button>
+          </div>
+        </div>
+      </SurfaceCard>
+
+      {/* Tabs: Details | Timeline | Notes | Call Logs */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) =>
+          setActiveTab(v as "details" | "timeline" | "notes" | "calls")
+        }
+        className="space-y-4"
+      >
+        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+          <TabsTrigger value="details" className="cursor-pointer">
+            Details
+          </TabsTrigger>
+          <TabsTrigger value="timeline" className="cursor-pointer">
+            Timeline
+          </TabsTrigger>
+          <TabsTrigger value="notes" className="cursor-pointer">
+            Notes
+          </TabsTrigger>
+          <TabsTrigger value="calls" className="cursor-pointer">
+            Call Logs
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="details" className="mt-0">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <div className="space-y-4 lg:col-span-2">
+              {isEdu && (
+                <>
+                  <SurfaceCard className="space-y-3 p-4 sm:p-5">
+                    <h2 className="text-sm font-semibold text-foreground">Student</h2>
+                    <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                      <DetailRow label="Mobile" value={lead.phone} />
+                      <DetailRow label="Alternate Mobile" value={lead.altPhone} />
+                      <DetailRow label="Email" value={lead.email} />
+                      <DetailRow
+                        label="Age"
+                        value={lead.age !== null && lead.age !== undefined ? String(lead.age) : null}
                       />
-                      <span>{lead.owner.name}</span>
+                      <DetailRow label="Date of Birth" value={lead.dob} />
+                      <DetailRow label="State" value={lead.state} />
+                      <DetailRow label="City" value={lead.city} />
+                    </dl>
+                  </SurfaceCard>
+                  <SurfaceCard className="space-y-3 p-4 sm:p-5">
+                    <h2 className="text-sm font-semibold text-foreground">Guardian</h2>
+                    <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                      <DetailRow label="Name" value={lead.guardianName} />
+                      <DetailRow label="Relation" value={lead.guardianRelation} />
+                      <DetailRow label="Phone" value={lead.guardianPhone} />
+                      <DetailRow label="Email" value={lead.guardianEmail} />
+                      <DetailRow
+                        label="Consent"
+                        value={lead.guardianConsentStatus || "UNKNOWN"}
+                      />
+                    </dl>
+                  </SurfaceCard>
+                  <SurfaceCard className="space-y-3 p-4 sm:p-5">
+                    <h2 className="text-sm font-semibold text-foreground">Academics</h2>
+                    <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                      <DetailRow label="Current Status" value={lead.currentStatus} />
+                      <DetailRow label="School / College" value={lead.schoolCollege} />
+                      <DetailRow label="Last Qualification" value={lead.lastQualification} />
+                      <DetailRow label="Board / University" value={lead.boardUniversity} />
+                      <DetailRow
+                        label="Passing Year"
+                        value={lead.passingYear ? String(lead.passingYear) : null}
+                      />
+                      <DetailRow label="Marks / %" value={lead.marksPercent} />
+                    </dl>
+                  </SurfaceCard>
+                  <SurfaceCard className="space-y-3 p-4 sm:p-5">
+                    <h2 className="text-sm font-semibold text-foreground">Interest</h2>
+                    <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                      <DetailRow
+                        label="Course of Interest"
+                        value={
+                          lead.service ? (
+                            <Badge variant="secondary">{lead.service}</Badge>
+                          ) : null
+                        }
+                      />
+                      <DetailRow label="Level" value={lead.courseLevel} />
+                      <DetailRow
+                        label="Intake Year"
+                        value={lead.intakeYear ? String(lead.intakeYear) : null}
+                      />
+                      <DetailRow label="Preferred College" value={lead.preferredCollege} />
+                      <DetailRow label="Preferred City" value={lead.preferredCity} />
+                      <DetailRow
+                        label="Budget (internal)"
+                        value={
+                          lead.budget !== null &&
+                          lead.budget !== undefined &&
+                          lead.budget !== ""
+                            ? formatMoney(lead.budget, "INR")
+                            : null
+                        }
+                      />
+                    </dl>
+                  </SurfaceCard>
+                </>
+              )}
+
+              {isSales && (
+                <SurfaceCard className="space-y-4 p-4 sm:p-6">
+                  <h2 className="text-base font-semibold text-foreground">Lead &amp; Company</h2>
+                  <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Company</dt>
+                      <dd className="mt-0.5 flex items-center gap-1.5">
+                        <Building2 className="h-4 w-4 text-muted-foreground" />
+                        <span>{lead.companyName || "—"}</span>
+                      </dd>
                     </div>
-                  ) : (
-                    <span className="text-muted-foreground">Unassigned</span>
-                  )}
-                </dd>
-              </div>
-              <DetailRow
-                label="Next Follow-up"
-                value={lead.nextFollowUpAt ? formatDateTime(lead.nextFollowUpAt) : null}
+                    <DetailRow label="Designation" value={lead.designation} />
+                    <DetailRow label="Industry" value={lead.industry} />
+                    <DetailRow label="Company Size" value={lead.companySize} />
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Email</dt>
+                      <dd className="mt-0.5 flex items-center gap-1.5 break-all">
+                        <Mail className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        <span>{lead.email || "—"}</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Mobile</dt>
+                      <dd className="mt-0.5 flex items-center gap-1.5">
+                        <Phone className="h-4 w-4 text-muted-foreground" />
+                        <span>{lead.phone || "—"}</span>
+                      </dd>
+                    </div>
+                    {lead.altPhone && (
+                      <DetailRow label="Alternate Mobile" value={lead.altPhone} />
+                    )}
+                    <DetailRow label="State" value={lead.state} />
+                    <DetailRow label="City" value={lead.city} />
+                    <DetailRow
+                      label={terminology.service}
+                      value={
+                        lead.service ? <Badge variant="secondary">{lead.service}</Badge> : null
+                      }
+                    />
+                    <DetailRow
+                      label="Expected Value"
+                      value={
+                        lead.expectedValue !== null &&
+                        lead.expectedValue !== undefined &&
+                        lead.expectedValue !== ""
+                          ? formatMoney(lead.expectedValue, "INR")
+                          : null
+                      }
+                    />
+                    <DetailRow label="Expected Close Date" value={lead.expectedCloseDate} />
+                    <DetailRow
+                      label="Budget (internal)"
+                      value={
+                        lead.budget !== null &&
+                        lead.budget !== undefined &&
+                        lead.budget !== ""
+                          ? formatMoney(lead.budget, "INR")
+                          : null
+                      }
+                    />
+                    <div className="sm:col-span-2">
+                      <DetailRow
+                        label="Requirement"
+                        value={
+                          lead.requirement ? (
+                            <span className="whitespace-pre-wrap">{lead.requirement}</span>
+                          ) : null
+                        }
+                      />
+                    </div>
+                  </dl>
+                </SurfaceCard>
+              )}
+
+              {isBpo && (
+                <SurfaceCard className="space-y-4 p-4 sm:p-6">
+                  <h2 className="text-base font-semibold text-foreground">
+                    Prospect &amp; Call Status
+                  </h2>
+                  <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                    <DetailRow label="Mobile" value={lead.phone} />
+                    <DetailRow label="Alternate Mobile" value={lead.altPhone} />
+                    <DetailRow label="Email" value={lead.email} />
+                    <DetailRow label="State" value={lead.state} />
+                    <DetailRow label="City" value={lead.city} />
+                    <DetailRow label="Client Account" value={lead.clientAccount} />
+                    <DetailRow label="Campaign / Process" value={lead.service} />
+                    <DetailRow label="Preferred Language" value={lead.preferredLanguage} />
+                    <DetailRow
+                      label="Call Outcome"
+                      value={lead.callOutcome?.replace(/_/g, " ")}
+                    />
+                    <DetailRow
+                      label="Attempts"
+                      value={String(lead.callAttempts ?? 0)}
+                    />
+                    <DetailRow
+                      label="Callback Time"
+                      value={lead.callbackAt ? formatDateTime(lead.callbackAt) : null}
+                    />
+                  </dl>
+                </SurfaceCard>
+              )}
+
+              <SurfaceCard className="space-y-3 p-4 sm:p-5">
+                <h2 className="text-sm font-semibold text-foreground">
+                  Attribution &amp; Notes
+                </h2>
+                <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Source</dt>
+                    <dd className="mt-1">
+                      <LeadSourceBadge source={lead.source} />
+                    </dd>
+                  </div>
+                  <DetailRow label="Medium" value={lead.medium} />
+                  <DetailRow label="Campaign" value={lead.campaign} />
+                  <div>
+                    <dt className="text-xs text-muted-foreground">
+                      {isEdu ? "Counsellor" : isBpo ? "Agent" : "Owner"}
+                    </dt>
+                    <dd className="mt-1">
+                      {lead.owner ? (
+                        <div className="flex items-center gap-2">
+                          <UserAvatar
+                            name={lead.owner.name}
+                            avatar={lead.owner.avatar}
+                            size="xs"
+                          />
+                          <span>{lead.owner.name}</span>
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">Unassigned</span>
+                      )}
+                    </dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-xs text-muted-foreground">Summary Notes</dt>
+                    <dd className="mt-0.5 whitespace-pre-wrap break-words text-foreground/85">
+                      {lead.notes || "—"}
+                    </dd>
+                  </div>
+                  {customFields
+                    .filter((cf) => cf.isActive)
+                    .map((cf) => {
+                      const val = (lead.customFieldsJson as Record<string, unknown> | null)?.[cf.fieldKey];
+                      if (val === undefined || val === null || val === "") return null;
+                      return (
+                        <div key={cf.id}>
+                          <dt className="text-xs text-muted-foreground">{cf.label}</dt>
+                          <dd className="mt-0.5 text-foreground">{String(val)}</dd>
+                        </div>
+                      );
+                    })}
+                  <div className="border-t border-border pt-3 text-xs text-muted-foreground sm:col-span-2">
+                    <div>Created: {formatDateTime(lead.createdAt)}</div>
+                    <div>Updated: {formatDateTime(lead.updatedAt)}</div>
+                  </div>
+                </dl>
+              </SurfaceCard>
+            </div>
+
+            <div className="space-y-4">
+              <CrmConsentPanel
+                entityType="LEAD"
+                entityId={lead.id}
+                consentStatus={lead.consentStatus}
+                dndCall={lead.dndCall}
+                dndWhatsapp={lead.dndWhatsapp}
+                dndEmail={lead.dndEmail}
+                onUpdated={load}
               />
-              <div>
-                <dt className="text-xs text-muted-foreground">Summary Notes</dt>
-                <dd className="mt-0.5 whitespace-pre-wrap break-words text-foreground/85">
-                  {lead.notes || "—"}
-                </dd>
-              </div>
-              {customFields
-                .filter((cf) => cf.isActive)
-                .map((cf) => {
-                  const val = (lead.customFieldsJson as Record<string, unknown> | null)?.[cf.fieldKey];
-                  if (val === undefined || val === null || val === "") return null;
-                  return (
-                    <div key={cf.id}>
-                      <dt className="text-xs text-muted-foreground">{cf.label}</dt>
-                      <dd className="mt-0.5 text-foreground">{String(val)}</dd>
-                    </div>
-                  );
-                })}
-              <div className="border-t border-border pt-3 text-xs text-muted-foreground">
-                <div>Created: {formatDateTime(lead.createdAt)}</div>
-                <div>Updated: {formatDateTime(lead.updatedAt)}</div>
-              </div>
-            </dl>
-          </SurfaceCard>
 
-          <CrmConsentPanel
+              <CrmFollowUpsPanel
+                entityType="LEAD"
+                entityId={lead.id}
+                owners={owners}
+                defaultAssigneeId={lead.ownerId}
+              />
+            </div>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="timeline" className="mt-0">
+          <CrmActivitiesTimeline
             entityType="LEAD"
             entityId={lead.id}
-            consentStatus={lead.consentStatus}
-            dndCall={lead.dndCall}
-            dndWhatsapp={lead.dndWhatsapp}
-            dndEmail={lead.dndEmail}
-            onUpdated={load}
+            title="Full Activity Timeline"
+            externalRefreshKey={timelineRefreshKey}
+            onActivityCreated={() => setTimelineRefreshKey((k) => k + 1)}
           />
+        </TabsContent>
 
-          <CrmFollowUpsPanel
+        <TabsContent value="notes" className="mt-0">
+          <CrmActivitiesTimeline
             entityType="LEAD"
             entityId={lead.id}
-            owners={owners}
-            defaultAssigneeId={lead.ownerId}
+            defaultType="NOTE"
+            filterTypes={["NOTE"]}
+            hideTypeSelector
+            title="Notes"
+            submitLabel="Add Note"
+            placeholder="Write an internal note about this lead..."
+            emptyTitle="No notes yet"
+            emptyDescription="Add a note above to keep context for your team."
+            externalRefreshKey={timelineRefreshKey}
+            onActivityCreated={() => setTimelineRefreshKey((k) => k + 1)}
           />
-        </div>
+        </TabsContent>
 
-        <div className="lg:col-span-2">
-          <CrmActivitiesTimeline entityType="LEAD" entityId={lead.id} />
-        </div>
-      </div>
+        <TabsContent value="calls" className="mt-0">
+          <CrmActivitiesTimeline
+            entityType="LEAD"
+            entityId={lead.id}
+            defaultType="CALL"
+            filterTypes={["CALL"]}
+            hideTypeSelector
+            title="Call Logs"
+            submitLabel="Log Call"
+            placeholder="Log call summary, outcome, and next step..."
+            emptyTitle="No calls logged yet"
+            emptyDescription="Record your first call outcome above."
+            externalRefreshKey={timelineRefreshKey}
+            onActivityCreated={() => setTimelineRefreshKey((k) => k + 1)}
+          />
+        </TabsContent>
+      </Tabs>
 
       {/* Convert Lead Dialog */}
       <Dialog open={convertOpen} onOpenChange={setConvertOpen}>

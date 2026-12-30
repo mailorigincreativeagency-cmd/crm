@@ -260,6 +260,7 @@ describe("Step 7B — Deals, Pipeline Board, Lead Conversion, Follow-ups & Field
       token: tokens.adminA,
       body: {
         fullName: "Karan Patel",
+        phone: "+91 9876500999",
         companyName: "Patel Edu",
         city: "Ahmedabad",
         service: "Performance Marketing",

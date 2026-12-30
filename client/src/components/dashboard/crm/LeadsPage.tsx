@@ -1,17 +1,26 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  ArrowUpDown,
+  Columns3,
   Loader2,
   Pencil,
   Plus,
   Trash2,
   Upload,
   UserPlus,
+  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -61,6 +70,7 @@ import {
   ConfirmDeleteDialog,
   LEAD_SOURCE_OPTIONS,
   LEAD_STATUS_OPTIONS,
+  LeadContactActions,
   LeadSourceBadge,
   LeadStatusBadge,
   PaginationBar,
@@ -69,6 +79,12 @@ import {
 } from "./crmUi";
 import { CrmDndBadges } from "./CrmConsentPanel";
 import { LeadImportDialog } from "./LeadImportDialog";
+import { QuickAddLeadSheet } from "./QuickAddLeadSheet";
+import {
+  EDUCATION_CURRENT_STATUS_OPTIONS,
+  INDIA_STATES,
+  INDIA_STATES_CITIES,
+} from "@/data/indiaLocations";
 import { useCrmConfig } from "@/hooks/useCrmConfig";
 import { useAuthStore } from "@/stores";
 
@@ -86,6 +102,9 @@ export interface LeadFormState {
   guardianPhone: string;
   guardianEmail: string;
   guardianConsentStatus: "UNKNOWN" | "GRANTED" | "WITHDRAWN";
+  currentStatus: string;
+  schoolCollege: string;
+  age: string;
   lastQualification: string;
   boardUniversity: string;
   passingYear: string;
@@ -109,6 +128,8 @@ export interface LeadFormState {
   callAttempts: string;
   nextFollowUpAt: string;
   source: LeadSource;
+  medium: string;
+  campaign: string;
   status: string;
   ownerId: string;
   notes: string;
@@ -129,6 +150,9 @@ const EMPTY_LEAD_FORM: LeadFormState = {
   guardianPhone: "",
   guardianEmail: "",
   guardianConsentStatus: "UNKNOWN",
+  currentStatus: "",
+  schoolCollege: "",
+  age: "",
   lastQualification: "",
   boardUniversity: "",
   passingYear: "",
@@ -152,6 +176,8 @@ const EMPTY_LEAD_FORM: LeadFormState = {
   callAttempts: "0",
   nextFollowUpAt: "",
   source: "OTHER",
+  medium: "",
+  campaign: "",
   status: "NEW",
   ownerId: "",
   notes: "",
@@ -239,6 +265,10 @@ export function LeadFormDialog({
         guardianPhone: lead.guardianPhone || "",
         guardianEmail: lead.guardianEmail || "",
         guardianConsentStatus: lead.guardianConsentStatus || "UNKNOWN",
+        currentStatus: lead.currentStatus || "",
+        schoolCollege: lead.schoolCollege || "",
+        age:
+          lead.age !== null && lead.age !== undefined ? String(lead.age) : "",
         lastQualification: lead.lastQualification || "",
         boardUniversity: lead.boardUniversity || "",
         passingYear:
@@ -277,6 +307,8 @@ export function LeadFormDialog({
             : "0",
         nextFollowUpAt: toDateTimeLocal(lead.nextFollowUpAt),
         source: lead.source,
+        medium: lead.medium || "",
+        campaign: lead.campaign || "",
         status: lead.status,
         ownerId: lead.ownerId || "",
         notes: lead.notes || "",
@@ -296,8 +328,18 @@ export function LeadFormDialog({
       toast.error(isEdu ? "Student name is required." : "Full name is required.");
       return;
     }
-    if (isEdu && !form.phone.trim()) {
-      toast.error("Phone number is required for student enquiries.");
+    const phoneDigits = form.phone.replace(/\D/g, "");
+    if (phoneDigits.length < 5 && !form.email.trim()) {
+      toast.error("Please enter either a mobile number or an email address.");
+      return;
+    }
+    if (form.phone.trim() && phoneDigits.length < 5) {
+      toast.error("Mobile number must contain at least 5 digits.");
+      return;
+    }
+    const ageVal = form.age.trim() ? parseInt(form.age, 10) : null;
+    if (ageVal !== null && (!Number.isFinite(ageVal) || ageVal < 1 || ageVal > 120)) {
+      toast.error("Enter a valid age (1–120).");
       return;
     }
     const budgetVal = form.budget.trim() ? Number(form.budget) : null;
@@ -331,6 +373,13 @@ export function LeadFormDialog({
         guardianPhone: form.guardianPhone.trim() || null,
         guardianEmail: form.guardianEmail.trim() || null,
         guardianConsentStatus: form.guardianConsentStatus,
+        ...(isEdu
+          ? {
+              currentStatus: form.currentStatus.trim() || null,
+              schoolCollege: form.schoolCollege.trim() || null,
+              age: ageVal,
+            }
+          : {}),
         lastQualification: form.lastQualification.trim() || null,
         boardUniversity: form.boardUniversity.trim() || null,
         passingYear: form.passingYear.trim()
@@ -362,6 +411,8 @@ export function LeadFormDialog({
           ? new Date(form.nextFollowUpAt).toISOString()
           : null,
         source: form.source,
+        medium: form.medium.trim() || null,
+        campaign: form.campaign.trim() || null,
         status: form.status,
         ownerId: form.ownerId || undefined,
         notes: form.notes.trim() || null,
@@ -412,16 +463,15 @@ export function LeadFormDialog({
                       />
                     </div>
                     <div>
-                      <Label className="mb-1.5 block text-xs">Phone *</Label>
+                      <Label className="mb-1.5 block text-xs">Mobile (or email required)</Label>
                       <Input
                         value={form.phone}
                         onChange={(e) => setForm({ ...form, phone: e.target.value })}
                         placeholder="+91 98..."
-                        required
                       />
                     </div>
                     <div>
-                      <Label className="mb-1.5 block text-xs">Alternate Phone</Label>
+                      <Label className="mb-1.5 block text-xs">Alternate Mobile</Label>
                       <Input
                         value={form.altPhone}
                         onChange={(e) => setForm({ ...form, altPhone: e.target.value })}
@@ -438,21 +488,51 @@ export function LeadFormDialog({
                       />
                     </div>
                     <div>
-                      <Label className="mb-1.5 block text-xs">City</Label>
-                      <Input
-                        value={form.city}
-                        onChange={(e) => setForm({ ...form, city: e.target.value })}
-                        placeholder="e.g. Pune"
-                        maxLength={120}
-                      />
-                    </div>
-                    <div>
                       <Label className="mb-1.5 block text-xs">State</Label>
                       <Input
+                        list="lf-india-states"
                         value={form.state}
-                        onChange={(e) => setForm({ ...form, state: e.target.value })}
-                        placeholder="e.g. Maharashtra"
+                        onChange={(e) => {
+                          const nextState = e.target.value;
+                          setForm((prev) => ({
+                            ...prev,
+                            state: nextState,
+                            city: nextState !== prev.state ? "" : prev.city,
+                          }));
+                        }}
+                        placeholder="Select or type state..."
                         maxLength={120}
+                      />
+                      <datalist id="lf-india-states">
+                        {INDIA_STATES.map((st) => (
+                          <option key={st} value={st} />
+                        ))}
+                      </datalist>
+                    </div>
+                    <div>
+                      <Label className="mb-1.5 block text-xs">City</Label>
+                      <Input
+                        list="lf-india-cities"
+                        value={form.city}
+                        onChange={(e) => setForm({ ...form, city: e.target.value })}
+                        placeholder={form.state ? "Select or type city..." : "Choose state first..."}
+                        maxLength={120}
+                      />
+                      <datalist id="lf-india-cities">
+                        {(INDIA_STATES_CITIES[form.state] || []).map((c) => (
+                          <option key={c} value={c} />
+                        ))}
+                      </datalist>
+                    </div>
+                    <div>
+                      <Label className="mb-1.5 block text-xs">Age</Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={120}
+                        value={form.age}
+                        onChange={(e) => setForm({ ...form, age: e.target.value })}
+                        placeholder="e.g. 19"
                       />
                     </div>
                     <div>
@@ -533,6 +613,32 @@ export function LeadFormDialog({
                 <section className="space-y-3">
                   <SectionHeading title="Academics" />
                   <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                    <div>
+                      <Label className="mb-1.5 block text-xs">Current Status</Label>
+                      <Input
+                        list="lf-edu-status-options"
+                        value={form.currentStatus}
+                        onChange={(e) =>
+                          setForm({ ...form, currentStatus: e.target.value })
+                        }
+                        placeholder="e.g. Studying in 12th"
+                      />
+                      <datalist id="lf-edu-status-options">
+                        {EDUCATION_CURRENT_STATUS_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt} />
+                        ))}
+                      </datalist>
+                    </div>
+                    <div>
+                      <Label className="mb-1.5 block text-xs">School / College</Label>
+                      <Input
+                        value={form.schoolCollege}
+                        onChange={(e) =>
+                          setForm({ ...form, schoolCollege: e.target.value })
+                        }
+                        placeholder="Current or last institution"
+                      />
+                    </div>
                     <div>
                       <Label className="mb-1.5 block text-xs">Last Qualification</Label>
                       <Input
@@ -731,19 +837,19 @@ export function LeadFormDialog({
                       />
                     </div>
                     <div>
-                      <Label className="mb-1.5 block text-xs">City</Label>
-                      <Input
-                        value={form.city}
-                        onChange={(e) => setForm({ ...form, city: e.target.value })}
-                        placeholder="e.g. Delhi"
-                      />
-                    </div>
-                    <div>
                       <Label className="mb-1.5 block text-xs">State</Label>
                       <Input
                         value={form.state}
                         onChange={(e) => setForm({ ...form, state: e.target.value })}
                         placeholder="e.g. Delhi"
+                      />
+                    </div>
+                    <div>
+                      <Label className="mb-1.5 block text-xs">City</Label>
+                      <Input
+                        value={form.city}
+                        onChange={(e) => setForm({ ...form, city: e.target.value })}
+                        placeholder="e.g. New Delhi"
                       />
                     </div>
                   </div>
@@ -884,19 +990,19 @@ export function LeadFormDialog({
                       />
                     </div>
                     <div>
-                      <Label className="mb-1.5 block text-xs">City</Label>
-                      <Input
-                        value={form.city}
-                        onChange={(e) => setForm({ ...form, city: e.target.value })}
-                        placeholder="e.g. Mumbai"
-                      />
-                    </div>
-                    <div>
                       <Label className="mb-1.5 block text-xs">State</Label>
                       <Input
                         value={form.state}
                         onChange={(e) => setForm({ ...form, state: e.target.value })}
                         placeholder="e.g. Maharashtra"
+                      />
+                    </div>
+                    <div>
+                      <Label className="mb-1.5 block text-xs">City</Label>
+                      <Input
+                        value={form.city}
+                        onChange={(e) => setForm({ ...form, city: e.target.value })}
+                        placeholder="e.g. Mumbai"
                       />
                     </div>
                   </div>
@@ -978,6 +1084,22 @@ export function LeadFormDialog({
                       ))}
                     </SelectContent>
                   </Select>
+                </div>
+                <div>
+                  <Label className="mb-1.5 block text-xs">Medium</Label>
+                  <Input
+                    value={form.medium}
+                    onChange={(e) => setForm({ ...form, medium: e.target.value })}
+                    placeholder="e.g. Organic, Paid, Flyer"
+                  />
+                </div>
+                <div>
+                  <Label className="mb-1.5 block text-xs">Campaign</Label>
+                  <Input
+                    value={form.campaign}
+                    onChange={(e) => setForm({ ...form, campaign: e.target.value })}
+                    placeholder="e.g. Admissions 2026"
+                  />
                 </div>
                 <div>
                   <Label className="mb-1.5 block text-xs">Status</Label>
@@ -1140,6 +1262,43 @@ export function LeadFormDialog({
   );
 }
 
+type LeadColKey =
+  | "contact"
+  | "interest"
+  | "location"
+  | "source"
+  | "campaign"
+  | "stage"
+  | "owner"
+  | "followUp"
+  | "created"
+  | "eduMeta";
+
+const DEFAULT_VISIBLE_COLS: Record<LeadColKey, boolean> = {
+  contact: true,
+  interest: true,
+  location: true,
+  source: true,
+  campaign: false,
+  stage: true,
+  owner: true,
+  followUp: false,
+  created: true,
+  eduMeta: false,
+};
+
+const COL_STORAGE_KEY = "origin-crm-leads-columns";
+
+const SORT_OPTIONS = [
+  { value: "createdAt:desc", label: "Newest first" },
+  { value: "createdAt:asc", label: "Oldest first" },
+  { value: "fullName:asc", label: "Name A–Z" },
+  { value: "fullName:desc", label: "Name Z–A" },
+  { value: "nextFollowUpAt:asc", label: "Next follow-up soonest" },
+  { value: "updatedAt:desc", label: "Recently updated" },
+  { value: "status:asc", label: "Stage A–Z" },
+] as const;
+
 export default function LeadsPage() {
   const [items, setItems] = useState<Lead[]>([]);
   const [owners, setOwners] = useState<CrmUserRef[]>([]);
@@ -1155,6 +1314,9 @@ export default function LeadsPage() {
   const [status, setStatus] = useState("ALL");
   const [source, setSource] = useState("ALL");
   const [ownerId, setOwnerId] = useState("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [sortOption, setSortOption] = useState("createdAt:desc");
   const [cityFilter, setCityFilter] = useState("");
   const [stateFilter, setStateFilter] = useState("");
   const [serviceFilter, setServiceFilter] = useState("");
@@ -1163,9 +1325,28 @@ export default function LeadsPage() {
   const [callOutcomeFilter, setCallOutcomeFilter] = useState("ALL");
   const [languageFilter, setLanguageFilter] = useState("");
 
+  const [visibleCols, setVisibleCols] = useState<Record<LeadColKey, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem(COL_STORAGE_KEY);
+      if (saved) return { ...DEFAULT_VISIBLE_COLS, ...JSON.parse(saved) };
+    } catch {}
+    return DEFAULT_VISIBLE_COLS;
+  });
+
+  const toggleCol = (key: LeadColKey) => {
+    setVisibleCols((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem(COL_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<Lead | null>(null);
@@ -1213,11 +1394,16 @@ export default function LeadsPage() {
       for (const [k, v] of Object.entries(customFilters)) {
         if (v && v !== "ALL") cfParams[`cf_${k}`] = v;
       }
+      const [sortBy, sortDir] = sortOption.split(":");
       const res = await crmService.listLeads({
         search: debouncedSearch || undefined,
         status: status !== "ALL" ? status : undefined,
         source: source !== "ALL" ? source : undefined,
         ownerId: ownerId !== "ALL" ? ownerId : undefined,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+        sortBy,
+        sortDir,
         city: cityFilter.trim() || undefined,
         state: stateFilter.trim() || undefined,
         service: serviceFilter.trim() || undefined,
@@ -1241,6 +1427,9 @@ export default function LeadsPage() {
     status,
     source,
     ownerId,
+    dateFrom,
+    dateTo,
+    sortOption,
     cityFilter,
     stateFilter,
     serviceFilter,
@@ -1264,6 +1453,8 @@ export default function LeadsPage() {
     (status !== "ALL" ? 1 : 0) +
     (source !== "ALL" ? 1 : 0) +
     (ownerId !== "ALL" ? 1 : 0) +
+    (dateFrom ? 1 : 0) +
+    (dateTo ? 1 : 0) +
     (cityFilter.trim() ? 1 : 0) +
     (stateFilter.trim() ? 1 : 0) +
     (serviceFilter.trim() ? 1 : 0) +
@@ -1280,6 +1471,8 @@ export default function LeadsPage() {
     setStatus("ALL");
     setSource("ALL");
     setOwnerId("ALL");
+    setDateFrom("");
+    setDateTo("");
     setCityFilter("");
     setStateFilter("");
     setServiceFilter("");
@@ -1333,6 +1526,7 @@ export default function LeadsPage() {
             )}
             <Button
               type="button"
+              variant="outline"
               onClick={() => {
                 setEditing(null);
                 setDialogOpen(true);
@@ -1340,7 +1534,15 @@ export default function LeadsPage() {
               className="min-h-[44px] flex-1 cursor-pointer gap-1.5 sm:min-h-[38px] sm:flex-none"
             >
               <Plus className="h-4 w-4" />
-              New {terminology.lead}
+              Full Form
+            </Button>
+            <Button
+              type="button"
+              onClick={() => setQuickAddOpen(true)}
+              className="min-h-[44px] flex-1 cursor-pointer gap-1.5 sm:min-h-[38px] sm:flex-none"
+            >
+              <Zap className="h-4 w-4" />
+              Quick Add
             </Button>
           </>
         }
@@ -1426,6 +1628,95 @@ export default function LeadsPage() {
             </SelectContent>
           </Select>
         </FilterField>
+        <FilterField label="From Date">
+          <Input
+            type="date"
+            value={dateFrom}
+            onChange={(e) => {
+              setDateFrom(e.target.value);
+              setPage(1);
+            }}
+            className="min-h-[44px] w-full sm:min-h-[38px] sm:w-[145px]"
+          />
+        </FilterField>
+        <FilterField label="To Date">
+          <Input
+            type="date"
+            value={dateTo}
+            onChange={(e) => {
+              setDateTo(e.target.value);
+              setPage(1);
+            }}
+            className="min-h-[44px] w-full sm:min-h-[38px] sm:w-[145px]"
+          />
+        </FilterField>
+        <FilterField label="Sort">
+          <Select
+            value={sortOption}
+            onValueChange={(v) => {
+              setSortOption(v);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="min-h-[44px] w-full sm:min-h-[38px] sm:w-[175px]">
+              <ArrowUpDown className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SORT_OPTIONS.map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </FilterField>
+        <div className="flex items-end">
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-[44px] cursor-pointer gap-1.5 sm:min-h-[38px]"
+              >
+                <Columns3 className="h-4 w-4" />
+                Columns
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-52 p-3">
+              <div className="mb-2 text-xs font-semibold text-muted-foreground">
+                Show columns
+              </div>
+              <div className="space-y-2 text-sm">
+                {(
+                  [
+                    { key: "contact", label: "Contact" },
+                    { key: "interest", label: isEdu ? "Course / Intake" : isBpo ? "Campaign / Outcome" : "Requirement / Value" },
+                    { key: "location", label: isBpo ? "Attempts" : "Location" },
+                    { key: "source", label: "Source" },
+                    { key: "campaign", label: "Medium / Campaign" },
+                    ...(isEdu ? [{ key: "eduMeta" as LeadColKey, label: "Status / School / Age" }] : []),
+                    { key: "stage", label: "Stage" },
+                    { key: "owner", label: isEdu ? "Counsellor" : isBpo ? "Agent" : "Owner" },
+                    { key: "followUp", label: "Next Follow-up" },
+                    { key: "created", label: "Created" },
+                  ] as Array<{ key: LeadColKey; label: string }>
+                ).map((col) => (
+                  <label
+                    key={col.key}
+                    className="flex cursor-pointer items-center gap-2 text-xs"
+                  >
+                    <Checkbox
+                      checked={Boolean(visibleCols[col.key])}
+                      onCheckedChange={() => toggleCol(col.key)}
+                    />
+                    {col.label}
+                  </label>
+                ))}
+              </div>
+            </PopoverContent>
+          </Popover>
+        </div>
         <FilterField label="City">
           <Input
             value={cityFilter}
@@ -1612,18 +1903,25 @@ export default function LeadsPage() {
                         </p>
                       )}
                     </div>
-                    <LeadStatusBadge status={lead.status} />
+                    <LeadStatusBadge status={lead.status} stages={leadStages} />
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <LeadSourceBadge source={lead.source} />
-                    {lead.email && <span className="truncate">{lead.email}</span>}
                     {lead.phone && <span>{lead.phone}</span>}
+                    {lead.email && <span className="truncate">{lead.email}</span>}
                   </div>
                   <div className="flex items-center justify-between pt-1">
                     <span className="text-xs text-muted-foreground">
                       {lead.owner?.name || "Unassigned"} · {formatShortDate(lead.createdAt)}
                     </span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-0.5">
+                      <LeadContactActions
+                        phone={lead.phone}
+                        dndCall={lead.dndCall}
+                        dndWhatsapp={lead.dndWhatsapp}
+                        consentStatus={lead.consentStatus}
+                        compact
+                      />
                       <Button
                         variant="ghost"
                         size="icon"
@@ -1632,7 +1930,7 @@ export default function LeadsPage() {
                           setEditing(lead);
                           setDialogOpen(true);
                         }}
-                        className="h-9 w-9 cursor-pointer"
+                        className="h-8 w-8 cursor-pointer"
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>
@@ -1641,7 +1939,7 @@ export default function LeadsPage() {
                         size="icon"
                         aria-label="Delete lead"
                         onClick={() => setDeleting(lead)}
-                        className="h-9 w-9 cursor-pointer hover:text-rose-600"
+                        className="h-8 w-8 cursor-pointer hover:text-rose-600"
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -1658,18 +1956,30 @@ export default function LeadsPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>{isEdu ? "Student" : isBpo ? "Prospect" : "Lead"}</TableHead>
-                      <TableHead>Contact</TableHead>
-                      <TableHead>
-                        {isEdu
-                          ? "Course / Intake"
-                          : isBpo
-                            ? "Campaign / Outcome"
-                            : "Requirement / Value"}
-                      </TableHead>
-                      <TableHead>{isBpo ? "Attempts" : "Location"}</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>{isEdu ? "Counsellor" : isBpo ? "Agent" : "Owner"}</TableHead>
-                      <TableHead>Created</TableHead>
+                      {visibleCols.contact && <TableHead>Contact</TableHead>}
+                      {visibleCols.interest && (
+                        <TableHead>
+                          {isEdu
+                            ? "Course / Intake"
+                            : isBpo
+                              ? "Campaign / Outcome"
+                              : "Requirement / Value"}
+                        </TableHead>
+                      )}
+                      {isEdu && visibleCols.eduMeta && (
+                        <TableHead>Status / School / Age</TableHead>
+                      )}
+                      {visibleCols.location && (
+                        <TableHead>{isBpo ? "Attempts" : "Location"}</TableHead>
+                      )}
+                      {visibleCols.source && <TableHead>Source</TableHead>}
+                      {visibleCols.campaign && <TableHead>Medium / Campaign</TableHead>}
+                      {visibleCols.stage && <TableHead>Stage</TableHead>}
+                      {visibleCols.owner && (
+                        <TableHead>{isEdu ? "Counsellor" : isBpo ? "Agent" : "Owner"}</TableHead>
+                      )}
+                      {visibleCols.followUp && <TableHead>Next Follow-up</TableHead>}
+                      {visibleCols.created && <TableHead>Created</TableHead>}
                       <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -1710,78 +2020,118 @@ export default function LeadsPage() {
                             </div>
                           )}
                         </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          <div>{lead.phone || "—"}</div>
-                          {lead.altPhone && <div>Alt: {lead.altPhone}</div>}
-                          <div>{lead.email || ""}</div>
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          {isEdu ? (
-                            <>
-                              <div className="text-foreground">{lead.service || "—"}</div>
-                              <div>
-                                {[lead.courseLevel, lead.intakeYear]
-                                  .filter(Boolean)
-                                  .join(" · ")}
-                              </div>
-                            </>
-                          ) : isBpo ? (
-                            <>
-                              <div className="text-foreground">{lead.service || "—"}</div>
-                              <div>{lead.callOutcome?.replace(/_/g, " ") || ""}</div>
-                            </>
-                          ) : (
-                            <>
-                              <div className="text-foreground">{lead.service || "—"}</div>
-                              {(lead.expectedValue || lead.budget) && (
-                                <div className="tabular-nums">
-                                  {formatMoney(
-                                    lead.expectedValue ?? lead.budget,
-                                    "INR",
-                                  )}
+                        {visibleCols.contact && (
+                          <TableCell className="text-xs text-muted-foreground">
+                            <div>{lead.phone || "—"}</div>
+                            {lead.altPhone && <div>Alt: {lead.altPhone}</div>}
+                            <div>{lead.email || ""}</div>
+                          </TableCell>
+                        )}
+                        {visibleCols.interest && (
+                          <TableCell className="text-xs text-muted-foreground">
+                            {isEdu ? (
+                              <>
+                                <div className="text-foreground">{lead.service || "—"}</div>
+                                <div>
+                                  {[lead.courseLevel, lead.intakeYear]
+                                    .filter(Boolean)
+                                    .join(" · ")}
                                 </div>
-                              )}
-                            </>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          {isBpo ? (
-                            <span className="tabular-nums">
-                              {lead.callAttempts ?? 0}
-                            </span>
-                          ) : (
-                            <>
-                              {[lead.city, lead.state].filter(Boolean).join(", ") || "—"}
-                              {!isEdu && (
-                                <div className="mt-1">
-                                  <LeadSourceBadge source={lead.source} />
-                                </div>
-                              )}
-                            </>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <LeadStatusBadge status={lead.status} />
-                        </TableCell>
-                        <TableCell>
-                          {lead.owner ? (
-                            <div className="flex items-center gap-2 text-sm">
-                              <UserAvatar
-                                name={lead.owner.name}
-                                avatar={lead.owner.avatar}
-                                size="xs"
-                              />
-                              <span className="truncate">{lead.owner.name}</span>
+                              </>
+                            ) : isBpo ? (
+                              <>
+                                <div className="text-foreground">{lead.service || "—"}</div>
+                                <div>{lead.callOutcome?.replace(/_/g, " ") || ""}</div>
+                              </>
+                            ) : (
+                              <>
+                                <div className="text-foreground">{lead.service || "—"}</div>
+                                {(lead.expectedValue || lead.budget) && (
+                                  <div className="tabular-nums">
+                                    {formatMoney(
+                                      lead.expectedValue ?? lead.budget,
+                                      "INR",
+                                    )}
+                                  </div>
+                                )}
+                              </>
+                            )}
+                          </TableCell>
+                        )}
+                        {isEdu && visibleCols.eduMeta && (
+                          <TableCell className="text-xs text-muted-foreground">
+                            <div className="text-foreground">{lead.currentStatus || "—"}</div>
+                            <div>
+                              {[lead.schoolCollege, lead.age ? `${lead.age} yrs` : null]
+                                .filter(Boolean)
+                                .join(" · ")}
                             </div>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-xs tabular-nums text-muted-foreground">
-                          {formatShortDate(lead.createdAt)}
-                        </TableCell>
+                          </TableCell>
+                        )}
+                        {visibleCols.location && (
+                          <TableCell className="text-xs text-muted-foreground">
+                            {isBpo ? (
+                              <span className="tabular-nums">
+                                {lead.callAttempts ?? 0}
+                              </span>
+                            ) : (
+                              [lead.state, lead.city].filter(Boolean).join(" / ") || "—"
+                            )}
+                          </TableCell>
+                        )}
+                        {visibleCols.source && (
+                          <TableCell>
+                            <LeadSourceBadge source={lead.source} />
+                          </TableCell>
+                        )}
+                        {visibleCols.campaign && (
+                          <TableCell className="text-xs text-muted-foreground">
+                            <div>{lead.medium || "—"}</div>
+                            <div>{lead.campaign || ""}</div>
+                          </TableCell>
+                        )}
+                        {visibleCols.stage && (
+                          <TableCell>
+                            <LeadStatusBadge status={lead.status} stages={leadStages} />
+                          </TableCell>
+                        )}
+                        {visibleCols.owner && (
+                          <TableCell>
+                            {lead.owner ? (
+                              <div className="flex items-center gap-2 text-sm">
+                                <UserAvatar
+                                  name={lead.owner.name}
+                                  avatar={lead.owner.avatar}
+                                  size="xs"
+                                />
+                                <span className="truncate">{lead.owner.name}</span>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">—</span>
+                            )}
+                          </TableCell>
+                        )}
+                        {visibleCols.followUp && (
+                          <TableCell className="text-xs tabular-nums text-muted-foreground">
+                            {lead.nextFollowUpAt
+                              ? formatShortDate(lead.nextFollowUpAt)
+                              : "—"}
+                          </TableCell>
+                        )}
+                        {visibleCols.created && (
+                          <TableCell className="text-xs tabular-nums text-muted-foreground">
+                            {formatShortDate(lead.createdAt)}
+                          </TableCell>
+                        )}
                         <TableCell className="text-right">
-                          <div className="inline-flex items-center gap-1">
+                          <div className="inline-flex items-center gap-0.5">
+                            <LeadContactActions
+                              phone={lead.phone}
+                              dndCall={lead.dndCall}
+                              dndWhatsapp={lead.dndWhatsapp}
+                              consentStatus={lead.consentStatus}
+                              compact
+                            />
                             <Button
                               variant="ghost"
                               size="icon"
@@ -1821,6 +2171,13 @@ export default function LeadsPage() {
           </>
         )}
       </SurfaceCard>
+
+      <QuickAddLeadSheet
+        open={quickAddOpen}
+        onOpenChange={setQuickAddOpen}
+        owners={owners}
+        onSaved={load}
+      />
 
       <LeadImportDialog
         open={importOpen}

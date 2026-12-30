@@ -382,6 +382,7 @@ describe("Phase 1C — vertical CRM forms, stage protection, full erasure", () =
       token: tokens.admin,
       body: {
         fullName: "Vikram Sales",
+        email: `vikram-sales-${tag}@example.test`,
         companyName: "Demo Retail Pvt Ltd",
         designation: "VP Marketing",
         industry: "Retail",

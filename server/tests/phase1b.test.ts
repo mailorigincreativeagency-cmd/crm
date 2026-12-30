@@ -194,7 +194,7 @@ describe("Phase 1B — DB-backed import, assignment rules, custom stages/fields,
     // Put a lead in that stage
     const l = await api("POST", "/api/crm/leads", {
       token: tokens.admin,
-      body: { fullName: "Stage Lead", status: slug },
+      body: { fullName: "Stage Lead", phone: "+91 9812300001", status: slug },
     });
     assert.equal(l.status, 201);
     assert.equal(l.body.data.status, slug);
@@ -237,14 +237,14 @@ describe("Phase 1B — DB-backed import, assignment rules, custom stages/fields,
     // Reject invalid dropdown option
     const bad = await api("POST", "/api/crm/leads", {
       token: tokens.admin,
-      body: { fullName: "Bad CF", customFields: { intake: "InvalidMonth" } },
+      body: { fullName: "Bad CF", phone: "+91 9812300002", customFields: { intake: "InvalidMonth" } },
     });
     assert.equal(bad.status, 400);
 
     // Valid custom fields + filter
     const ok = await api("POST", "/api/crm/leads", {
       token: tokens.admin,
-      body: { fullName: "Good CF", customFields: { intake: "May", score: "88.5" } },
+      body: { fullName: "Good CF", phone: "+91 9812300003", customFields: { intake: "May", score: "88.5" } },
     });
     assert.equal(ok.status, 201);
     assert.equal(ok.body.data.customFieldsJson.intake, "May");
@@ -257,7 +257,7 @@ describe("Phase 1B — DB-backed import, assignment rules, custom stages/fields,
     assert.equal(filtered.body.items[0].id, ok.body.data.id);
 
     // CSV import mapping custom fields
-    const csv = "Full Name,Intake,Score\nCF Imported,Sep,91\n";
+    const csv = "Full Name,Phone,Intake,Score\nCF Imported,+91 9812300004,Sep,91\n";
     const parsed = await uploadCsv(tokens.manager, "cf.csv", csv);
     assert.equal(parsed.status, 200);
     assert.equal(parsed.body.data.suggestedMapping["cf:intake"], "Intake");
@@ -319,15 +319,15 @@ describe("Phase 1B — DB-backed import, assignment rules, custom stages/fields,
 
     const l1 = await api("POST", "/api/crm/leads", {
       token: tokens.admin,
-      body: { fullName: "RR 1", source: "WEBSITE", city: "Delhi" },
+      body: { fullName: "RR 1", phone: "+91 9812300011", source: "WEBSITE", city: "Delhi" },
     });
     const l2 = await api("POST", "/api/crm/leads", {
       token: tokens.admin,
-      body: { fullName: "RR 2", source: "WEBSITE", city: "Delhi" },
+      body: { fullName: "RR 2", phone: "+91 9812300012", source: "WEBSITE", city: "Delhi" },
     });
     const l3 = await api("POST", "/api/crm/leads", {
       token: tokens.admin,
-      body: { fullName: "RR Unassigned", source: "SOCIAL", city: "Pune" },
+      body: { fullName: "RR Unassigned", phone: "+91 9812300013", source: "SOCIAL", city: "Pune" },
     });
 
     assert.equal(l1.body.data.ownerId, ids.agentA);

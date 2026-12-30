@@ -2,9 +2,14 @@ import { z } from "zod";
 
 export const LEAD_SOURCES = [
   "WEBSITE",
+  "FACEBOOK",
+  "GOOGLE",
+  "WALK_IN",
+  "SOCIAL",
+  "OFFLINE",
+  "EVENT",
   "REFERRAL",
   "OUTBOUND",
-  "SOCIAL",
   "OTHER",
 ] as const;
 
@@ -137,6 +142,11 @@ const leadVerticalFieldsShape = {
   guardianPhone: optionalNullableString(40),
   guardianEmail: optionalNullableEmail,
   guardianConsentStatus: z.enum(CONSENT_STATUSES).optional(),
+  currentStatus: optionalNullableString(80),
+  schoolCollege: optionalNullableString(200),
+  age: optionalNullableInt(1, 120),
+  medium: optionalNullableString(120),
+  campaign: optionalNullableString(150),
   lastQualification: optionalNullableString(120),
   boardUniversity: optionalNullableString(150),
   passingYear: optionalNullableInt(1950, 2035),

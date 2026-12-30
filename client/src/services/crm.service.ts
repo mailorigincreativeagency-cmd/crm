@@ -2,9 +2,14 @@ import apiClient from "@/api/client";
 
 export type LeadSource =
   | "WEBSITE"
+  | "FACEBOOK"
+  | "GOOGLE"
+  | "WALK_IN"
+  | "SOCIAL"
+  | "OFFLINE"
+  | "EVENT"
   | "REFERRAL"
   | "OUTBOUND"
-  | "SOCIAL"
   | "OTHER";
 
 export type LeadStatus =
@@ -226,6 +231,9 @@ export interface Lead {
   guardianPhone?: string | null;
   guardianEmail?: string | null;
   guardianConsentStatus?: ConsentStatus;
+  currentStatus?: string | null;
+  schoolCollege?: string | null;
+  age?: number | null;
   lastQualification?: string | null;
   boardUniversity?: string | null;
   passingYear?: number | null;
@@ -249,6 +257,8 @@ export interface Lead {
   callAttempts?: number | null;
   nextFollowUpAt?: string | null;
   source: LeadSource;
+  medium?: string | null;
+  campaign?: string | null;
   status: string;
   customFieldsJson?: Record<string, string | number | null> | null;
   customFields?: Record<string, string | number | null> | null;
@@ -476,6 +486,26 @@ export const crmService = {
   },
 
   // Leads
+  async checkLeadDuplicate(params: {
+    email?: string;
+    phone?: string;
+    altPhone?: string;
+    excludeId?: string;
+  }): Promise<{
+    duplicate: boolean;
+    matchedBy: string[];
+    match: {
+      id: string;
+      fullName: string;
+      email: string | null;
+      phone: string | null;
+      status: string;
+      ownerId: string | null;
+    } | null;
+  }> {
+    const res = await apiClient.get("/crm/leads/check-duplicate", { params });
+    return res.data?.data ?? { duplicate: false, matchedBy: [], match: null };
+  },
   async listLeads(params: {
     search?: string;
     status?: string;
@@ -488,6 +518,10 @@ export const crmService = {
     intakeYear?: string;
     callOutcome?: string;
     preferredLanguage?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    sortBy?: string;
+    sortDir?: string;
     page?: number;
     pageSize?: number;
     [key: `cf_${string}`]: string | undefined;

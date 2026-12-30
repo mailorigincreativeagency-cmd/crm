@@ -1452,6 +1452,9 @@ export const leads = mysqlTable(
       .default("UNKNOWN")
       .notNull(),
     // Education — Academics
+    currentStatus: varchar("current_status", { length: 80 }),
+    schoolCollege: varchar("school_college", { length: 200 }),
+    age: int("age"),
     lastQualification: varchar("last_qualification", { length: 120 }),
     boardUniversity: varchar("board_university", { length: 150 }),
     passingYear: int("passing_year"),
@@ -1479,13 +1482,20 @@ export const leads = mysqlTable(
     nextFollowUpAt: timestamp("next_follow_up_at", { mode: "date" }),
     source: mysqlEnum("source", [
       "WEBSITE",
+      "FACEBOOK",
+      "GOOGLE",
+      "WALK_IN",
+      "SOCIAL",
+      "OFFLINE",
+      "EVENT",
       "REFERRAL",
       "OUTBOUND",
-      "SOCIAL",
       "OTHER",
     ])
       .default("OTHER")
       .notNull(),
+    medium: varchar("medium", { length: 120 }),
+    campaign: varchar("campaign", { length: 150 }),
     status: varchar("status", { length: 64 }).default("NEW").notNull(),
     customFieldsJson: json("custom_fields_json"),
     consentStatus: mysqlEnum("consent_status", [
@@ -1523,6 +1533,8 @@ export const leads = mysqlTable(
       table.workspaceId,
       table.altPhoneDigits,
     ),
+    index("idx_leads_ws_state").on(table.workspaceId, table.state),
+    index("idx_leads_ws_created_at").on(table.workspaceId, table.createdAt),
     index("leads_owner_idx").on(table.ownerId),
     foreignKey({
       name: "fk_leads_ws",

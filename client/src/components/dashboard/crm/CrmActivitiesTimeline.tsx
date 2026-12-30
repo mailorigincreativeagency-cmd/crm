@@ -63,18 +63,38 @@ const ACTIVITY_TYPE_META: Record<
 interface CrmActivitiesTimelineProps {
   entityType: CrmActivityEntityType;
   entityId: string;
+  defaultType?: CrmActivityType;
+  filterTypes?: CrmActivityType[];
+  title?: string;
+  hideTypeSelector?: boolean;
+  submitLabel?: string;
+  placeholder?: string;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  externalRefreshKey?: number;
+  onActivityCreated?: () => void;
 }
 
 export function CrmActivitiesTimeline({
   entityType,
   entityId,
+  defaultType = "NOTE",
+  filterTypes,
+  title = "Notes & Activity Timeline",
+  hideTypeSelector = false,
+  submitLabel = "Add Note",
+  placeholder = "Write a note, call outcome, or meeting update...",
+  emptyTitle = "No notes yet",
+  emptyDescription = "Log calls, emails, meetings, or internal notes above.",
+  externalRefreshKey,
+  onActivityCreated,
 }: CrmActivitiesTimelineProps) {
   const [items, setItems] = useState<CrmActivity[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   // Add note inline form
-  const [type, setType] = useState<CrmActivityType>("NOTE");
+  const [type, setType] = useState<CrmActivityType>(defaultType);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [visibility, setVisibility] = useState<CrmVisibility>("INTERNAL");
@@ -92,22 +112,33 @@ export function CrmActivitiesTimeline({
   const [deleting, setDeleting] = useState<CrmActivity | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
+  const filterKey = filterTypes ? filterTypes.join(",") : "";
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const data = await crmService.listActivities(entityType, entityId);
-      setItems(data);
+      setItems(
+        filterTypes && filterTypes.length > 0
+          ? data.filter((a) => filterTypes.includes(a.type))
+          : data,
+      );
     } catch (err) {
       setError(getApiErrorMessage(err, "Could not load notes timeline."));
     } finally {
       setLoading(false);
     }
-  }, [entityType, entityId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entityType, entityId, filterKey]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, externalRefreshKey]);
+
+  useEffect(() => {
+    setType(defaultType);
+  }, [defaultType]);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -125,14 +156,17 @@ export function CrmActivitiesTimeline({
         body: body.trim(),
         visibility,
       });
-      setItems((prev) => [created, ...prev]);
+      if (!filterTypes || filterTypes.length === 0 || filterTypes.includes(created.type)) {
+        setItems((prev) => [created, ...prev]);
+      }
       setSubject("");
       setBody("");
-      setType("NOTE");
+      setType(defaultType);
       setVisibility("INTERNAL");
-      toast.success("Note added.");
+      toast.success(defaultType === "CALL" ? "Call logged." : "Note added.");
+      onActivityCreated?.();
     } catch (err) {
-      toast.error(getApiErrorMessage(err, "Failed to add note."));
+      toast.error(getApiErrorMessage(err, "Failed to save entry."));
     } finally {
       setSaving(false);
     }
@@ -185,9 +219,7 @@ export function CrmActivitiesTimeline({
   return (
     <SurfaceCard className="p-4 sm:p-6">
       <div className="mb-4 flex items-center justify-between gap-2">
-        <h2 className="text-base font-semibold text-foreground">
-          Notes &amp; Activity Timeline
-        </h2>
+        <h2 className="text-base font-semibold text-foreground">{title}</h2>
         <Badge variant="secondary" className="tabular-nums">
           {items.length}
         </Badge>
@@ -198,24 +230,26 @@ export function CrmActivitiesTimeline({
         onSubmit={handleAdd}
         className="mb-6 space-y-3 rounded-xl border border-border bg-muted/30 p-3 sm:p-4"
       >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div>
-            <Label className="mb-1.5 block text-xs">Type</Label>
-            <Select
-              value={type}
-              onValueChange={(v) => setType(v as CrmActivityType)}
-            >
-              <SelectTrigger className="min-h-[42px] w-full sm:min-h-[36px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="NOTE">Note</SelectItem>
-                <SelectItem value="CALL">Call</SelectItem>
-                <SelectItem value="EMAIL">Email</SelectItem>
-                <SelectItem value="MEETING">Meeting</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+        <div className={`grid grid-cols-1 gap-3 ${hideTypeSelector ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
+          {!hideTypeSelector && (
+            <div>
+              <Label className="mb-1.5 block text-xs">Type</Label>
+              <Select
+                value={type}
+                onValueChange={(v) => setType(v as CrmActivityType)}
+              >
+                <SelectTrigger className="min-h-[42px] w-full sm:min-h-[36px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="NOTE">Note</SelectItem>
+                  <SelectItem value="CALL">Call</SelectItem>
+                  <SelectItem value="EMAIL">Email</SelectItem>
+                  <SelectItem value="MEETING">Meeting</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div>
             <Label className="mb-1.5 block text-xs">Visibility</Label>
             <Select
@@ -247,7 +281,7 @@ export function CrmActivitiesTimeline({
           <Textarea
             value={body}
             onChange={(e) => setBody(e.target.value)}
-            placeholder="Write a note, call outcome, or meeting update..."
+            placeholder={placeholder}
             rows={3}
           />
         </div>
@@ -262,7 +296,7 @@ export function CrmActivitiesTimeline({
             ) : (
               <Plus className="h-4 w-4" />
             )}
-            Add Note
+            {submitLabel}
           </Button>
         </div>
       </form>
@@ -275,8 +309,8 @@ export function CrmActivitiesTimeline({
       ) : items.length === 0 ? (
         <EmptyState
           icon={MessageSquareText}
-          title="No notes yet"
-          description="Log calls, emails, meetings, or internal notes above."
+          title={emptyTitle}
+          description={emptyDescription}
         />
       ) : (
         <div className="space-y-3">

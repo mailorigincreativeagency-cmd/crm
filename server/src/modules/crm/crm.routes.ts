@@ -362,6 +362,23 @@ importRouter.get(
 
 leadsRouter.use("/import", importRouter);
 
+leadsRouter.get(
+  "/check-duplicate",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await crmService.checkLeadDuplicate(actorFromReq(req), {
+        email: req.query.email ? String(req.query.email) : undefined,
+        phone: req.query.phone ? String(req.query.phone) : undefined,
+        altPhone: req.query.altPhone ? String(req.query.altPhone) : undefined,
+        excludeId: req.query.excludeId ? String(req.query.excludeId) : undefined,
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 leadsRouter.get("/", async (req: Request, res: Response, next: NextFunction) => {
   try {
     const customFilters: Record<string, string> = {};
@@ -390,6 +407,10 @@ leadsRouter.get("/", async (req: Request, res: Response, next: NextFunction) => 
       preferredLanguage: req.query.preferredLanguage
         ? String(req.query.preferredLanguage)
         : undefined,
+      dateFrom: req.query.dateFrom ? String(req.query.dateFrom) : undefined,
+      dateTo: req.query.dateTo ? String(req.query.dateTo) : undefined,
+      sortBy: req.query.sortBy ? String(req.query.sortBy) : undefined,
+      sortDir: req.query.sortDir ? String(req.query.sortDir) : undefined,
       customFilters:
         Object.keys(customFilters).length > 0 ? customFilters : undefined,
       page: req.query.page,
@@ -1257,6 +1278,7 @@ router.get(
         actorFromReq(req),
         entityType as CrmActivityEntityType,
         entityId,
+        req.query.type ? String(req.query.type) : undefined,
       );
       res.json({ success: true, data });
     } catch (err) {

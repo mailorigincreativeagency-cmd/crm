@@ -24,7 +24,7 @@ import { AppError } from "../../utils/AppError";
 import type { CrmActor } from "./crm.service";
 
 export const DEFAULT_LEAD_STAGES = [
-  { slug: "NEW", label: "New", color: "#3b82f6", isDefault: true, isConverted: false },
+  { slug: "NEW", label: "Untouched", color: "#3b82f6", isDefault: true, isConverted: false },
   { slug: "CONTACTED", label: "Contacted", color: "#f59e0b", isDefault: false, isConverted: false },
   { slug: "QUALIFIED", label: "Qualified", color: "#10b981", isDefault: false, isConverted: false },
   { slug: "UNQUALIFIED", label: "Unqualified", color: "#64748b", isDefault: false, isConverted: false },
@@ -914,6 +914,11 @@ export class CrmPhase1BService {
             guardianEmail: null,
             guardianEmailNorm: null,
             guardianConsentStatus: "WITHDRAWN",
+            currentStatus: null,
+            schoolCollege: null,
+            age: null,
+            medium: null,
+            campaign: null,
             lastQualification: null,
             boardUniversity: null,
             passingYear: null,

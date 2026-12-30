@@ -5,8 +5,10 @@ import {
   count,
   desc,
   eq,
+  gte,
   inArray,
   like,
+  lte,
   ne,
   or,
   sql,
@@ -478,6 +480,56 @@ async function checkDuplicateLead(
   excludeLeadId?: string,
   altPhoneDigits: string | null = null,
 ) {
+  const result = await findDuplicateLeadMatch(
+    actor,
+    emailNorm,
+    phoneDigits,
+    excludeLeadId,
+    altPhoneDigits,
+  );
+  if (!result.duplicate) return;
+
+  if (result.match) {
+    throw new AppError(
+      `A lead with this ${result.matchedBy.join(" and ")} already exists ("${result.match.fullName}").`,
+      409,
+      "DUPLICATE_LEAD",
+      {
+        matchedBy: result.matchedBy,
+        match: result.match,
+      },
+    );
+  }
+
+  throw new AppError(
+    `A lead with this ${result.matchedBy.join(" and ")} already exists in this workspace.`,
+    409,
+    "DUPLICATE_LEAD",
+    {
+      matchedBy: result.matchedBy,
+      match: null,
+    },
+  );
+}
+
+async function findDuplicateLeadMatch(
+  actor: CrmActor,
+  emailNorm: string | null,
+  phoneDigits: string | null,
+  excludeLeadId?: string,
+  altPhoneDigits: string | null = null,
+): Promise<{
+  duplicate: boolean;
+  matchedBy: string[];
+  match: {
+    id: string;
+    fullName: string;
+    email: string | null;
+    phone: string | null;
+    status: string;
+    ownerId: string | null;
+  } | null;
+}> {
   const matchClauses: SQL[] = [];
   if (emailNorm) matchClauses.push(eq(leads.emailNorm, emailNorm));
   if (phoneDigits) {
@@ -488,7 +540,9 @@ async function checkDuplicateLead(
     matchClauses.push(eq(leads.phoneDigits, altPhoneDigits));
     matchClauses.push(eq(leads.altPhoneDigits, altPhoneDigits));
   }
-  if (matchClauses.length === 0) return;
+  if (matchClauses.length === 0) {
+    return { duplicate: false, matchedBy: [], match: null };
+  }
 
   const conds: SQL[] = [
     eq(leads.workspaceId, actor.workspaceId),
@@ -512,7 +566,7 @@ async function checkDuplicateLead(
     .where(and(...conds))
     .limit(1);
 
-  if (!match) return;
+  if (!match) return { duplicate: false, matchedBy: [], match: null };
 
   const matchedBy: string[] = [];
   if (emailNorm && match.emailNorm === emailNorm) matchedBy.push("email");
@@ -529,34 +583,20 @@ async function checkDuplicateLead(
   const { ownerIds } = await getAllowedOwnerIds(actor);
   const canViewMatch = isOwnerInScope(match.ownerId, ownerIds);
 
-  if (canViewMatch) {
-    throw new AppError(
-      `A lead with this ${matchedBy.join(" and ")} already exists ("${match.fullName}").`,
-      409,
-      "DUPLICATE_LEAD",
-      {
-        matchedBy,
-        match: {
+  return {
+    duplicate: true,
+    matchedBy,
+    match: canViewMatch
+      ? {
           id: match.id,
           fullName: match.fullName,
           email: match.email,
           phone: match.phone,
           status: match.status,
           ownerId: match.ownerId,
-        },
-      },
-    );
-  }
-
-  throw new AppError(
-    `A lead with this ${matchedBy.join(" and ")} already exists in this workspace.`,
-    409,
-    "DUPLICATE_LEAD",
-    {
-      matchedBy,
-      match: null,
-    },
-  );
+        }
+      : null,
+  };
 }
 
 export class CrmService {
@@ -721,6 +761,27 @@ export class CrmService {
   }
 
   // ==================== LEADS ====================
+  async checkLeadDuplicate(
+    actor: CrmActor,
+    params: {
+      email?: string;
+      phone?: string;
+      altPhone?: string;
+      excludeId?: string;
+    },
+  ) {
+    const emailNorm = normalizeEmail(params.email);
+    const phoneDigits = normalizePhoneDigits(params.phone);
+    const altPhoneDigits = normalizePhoneDigits(params.altPhone);
+    return findDuplicateLeadMatch(
+      actor,
+      emailNorm,
+      phoneDigits && phoneDigits.length >= 5 ? phoneDigits : null,
+      params.excludeId || undefined,
+      altPhoneDigits && altPhoneDigits.length >= 5 ? altPhoneDigits : null,
+    );
+  }
+
   async listLeads(
     actor: CrmActor,
     query: {
@@ -735,6 +796,10 @@ export class CrmService {
       intakeYear?: string;
       callOutcome?: string;
       preferredLanguage?: string;
+      dateFrom?: string;
+      dateTo?: string;
+      sortBy?: string;
+      sortDir?: string;
       customFilters?: Record<string, string>;
       page?: unknown;
       pageSize?: unknown;
@@ -755,6 +820,12 @@ export class CrmService {
     }
     if (query.source && query.source !== "ALL") {
       conditions.push(eq(leads.source, query.source as any));
+    }
+    if (query.dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(query.dateFrom)) {
+      conditions.push(gte(leads.createdAt, new Date(`${query.dateFrom}T00:00:00.000Z`)));
+    }
+    if (query.dateTo && /^\d{4}-\d{2}-\d{2}$/.test(query.dateTo)) {
+      conditions.push(lte(leads.createdAt, new Date(`${query.dateTo}T23:59:59.999Z`)));
     }
     if (query.city && query.city.trim()) {
       conditions.push(like(leads.city, `%${escapeLike(query.city.trim())}%`));
@@ -805,6 +876,10 @@ export class CrmService {
         like(leads.city, pattern),
         like(leads.state, pattern),
         like(leads.service, pattern),
+        like(leads.schoolCollege, pattern),
+        like(leads.currentStatus, pattern),
+        like(leads.medium, pattern),
+        like(leads.campaign, pattern),
         like(leads.guardianName, pattern),
         like(leads.preferredCollege, pattern),
         like(leads.clientAccount, pattern),
@@ -830,6 +905,30 @@ export class CrmService {
       }
     }
 
+    const dirFn = query.sortDir === "asc" ? asc : desc;
+    let orderByExpr: any;
+    switch (query.sortBy) {
+      case "fullName":
+        orderByExpr = dirFn(leads.fullName);
+        break;
+      case "updatedAt":
+        orderByExpr = dirFn(leads.updatedAt);
+        break;
+      case "status":
+        orderByExpr = dirFn(leads.status);
+        break;
+      case "nextFollowUpAt":
+        orderByExpr =
+          query.sortDir === "asc"
+            ? sql`${leads.nextFollowUpAt} IS NULL ASC, ${leads.nextFollowUpAt} ASC`
+            : sql`${leads.nextFollowUpAt} IS NULL ASC, ${leads.nextFollowUpAt} DESC`;
+        break;
+      case "createdAt":
+      default:
+        orderByExpr = dirFn(leads.createdAt);
+        break;
+    }
+
     const whereClause = and(...conditions);
     const [{ total }] = await db
       .select({ total: count() })
@@ -840,7 +939,7 @@ export class CrmService {
       .select()
       .from(leads)
       .where(whereClause)
-      .orderBy(desc(leads.createdAt))
+      .orderBy(orderByExpr)
       .limit(pageSize)
       .offset(offset);
 
@@ -885,9 +984,18 @@ export class CrmService {
     const guardianPhoneDigits = normalizePhoneDigits(data.guardianPhone);
     const guardianEmailNorm = normalizeEmail(data.guardianEmail);
 
-    if (verticalType === "EDUCATION" && (!phoneDigits || phoneDigits.length < 5)) {
+    const hasValidPhone = Boolean(phoneDigits && phoneDigits.length >= 5);
+    const hasValidEmail = Boolean(emailNorm);
+    if (!hasValidPhone && !hasValidEmail) {
       throw new AppError(
-        "Phone number is required for student enquiries (minimum 5 digits).",
+        "Mobile number or email address is required.",
+        400,
+        "VALIDATION_ERROR",
+      );
+    }
+    if (data.phone && !hasValidPhone) {
+      throw new AppError(
+        "Mobile number must contain at least 5 digits.",
         400,
         "VALIDATION_ERROR",
       );
@@ -957,7 +1065,15 @@ export class CrmService {
       guardianPhoneDigits,
       guardianEmail: data.guardianEmail ?? null,
       guardianEmailNorm,
-      guardianConsentStatus: data.guardianConsentStatus ?? "UNKNOWN",
+      guardianConsentStatus:
+        verticalType === "EDUCATION"
+          ? (data.guardianConsentStatus ?? "UNKNOWN")
+          : "UNKNOWN",
+      currentStatus:
+        verticalType === "EDUCATION" ? (data.currentStatus ?? null) : null,
+      schoolCollege:
+        verticalType === "EDUCATION" ? (data.schoolCollege ?? null) : null,
+      age: verticalType === "EDUCATION" ? (data.age ?? null) : null,
       lastQualification: data.lastQualification ?? null,
       boardUniversity: data.boardUniversity ?? null,
       passingYear: data.passingYear ?? null,
@@ -981,6 +1097,8 @@ export class CrmService {
       callAttempts: data.callAttempts ?? 0,
       nextFollowUpAt: parseOptionalDateTime(data.nextFollowUpAt) ?? null,
       source: data.source ?? "OTHER",
+      medium: data.medium ?? null,
+      campaign: data.campaign ?? null,
       status: data.status ?? "NEW",
       customFieldsJson:
         Object.keys(cfValidated.values).length > 0 ? cfValidated.values : null,
@@ -1004,6 +1122,18 @@ export class CrmService {
         assignMeta.reason,
       );
     }
+
+    await db.insert(crmActivities).values({
+      id: uuidv4(),
+      workspaceId: actor.workspaceId,
+      entityType: "LEAD",
+      entityId: id,
+      type: "STATUS_CHANGE",
+      subject: "Lead created",
+      body: `Created as "${data.status ?? "NEW"}"${data.source ? ` from ${String(data.source).replace(/_/g, " ")}` : ""}.`,
+      visibility: "INTERNAL",
+      createdById: actor.id,
+    });
 
     await activityService.logActivity({
       userId: actor.id,
@@ -1045,16 +1175,26 @@ export class CrmService {
         ? normalizePhoneDigits(data.altPhone)
         : undefined;
 
-    if (
-      verticalType === "EDUCATION" &&
-      data.phone !== undefined &&
-      (!nextPhoneDigits || nextPhoneDigits.length < 5)
-    ) {
-      throw new AppError(
-        "Phone number is required for student enquiries (minimum 5 digits).",
-        400,
-        "VALIDATION_ERROR",
-      );
+    if (data.email !== undefined || data.phone !== undefined) {
+      const effectiveEmail =
+        nextEmailNorm !== undefined ? nextEmailNorm : existing.emailNorm;
+      const effectivePhone =
+        nextPhoneDigits !== undefined ? nextPhoneDigits : existing.phoneDigits;
+      const hasEffPhone = Boolean(effectivePhone && effectivePhone.length >= 5);
+      if (!effectiveEmail && !hasEffPhone) {
+        throw new AppError(
+          "Mobile number or email address is required.",
+          400,
+          "VALIDATION_ERROR",
+        );
+      }
+      if (data.phone && (!nextPhoneDigits || nextPhoneDigits.length < 5)) {
+        throw new AppError(
+          "Mobile number must contain at least 5 digits.",
+          400,
+          "VALIDATION_ERROR",
+        );
+      }
     }
     if (data.dob !== undefined) assertValidDob(data.dob);
 
@@ -1090,6 +1230,9 @@ export class CrmService {
       "guardianPhone",
       "guardianEmail",
       "guardianConsentStatus",
+      "currentStatus",
+      "schoolCollege",
+      "age",
       "lastQualification",
       "boardUniversity",
       "passingYear",
@@ -1109,6 +1252,8 @@ export class CrmService {
       "callOutcome",
       "callAttempts",
       "source",
+      "medium",
+      "campaign",
       "status",
       "consentStatus",
       "dndCall",
@@ -1173,6 +1318,20 @@ export class CrmService {
       .update(leads)
       .set(patch)
       .where(and(eq(leads.workspaceId, actor.workspaceId), eq(leads.id, id)));
+
+    if (patch.status && patch.status !== existing.status) {
+      await db.insert(crmActivities).values({
+        id: uuidv4(),
+        workspaceId: actor.workspaceId,
+        entityType: "LEAD",
+        entityId: id,
+        type: "STATUS_CHANGE",
+        subject: "Stage changed",
+        body: `Moved from "${existing.status}" to "${patch.status}".`,
+        visibility: "INTERNAL",
+        createdById: actor.id,
+      });
+    }
 
     await activityService.logActivity({
       userId: actor.id,
@@ -2639,18 +2798,21 @@ export class CrmService {
     actor: CrmActor,
     entityType: CrmActivityEntityType,
     entityId: string,
+    typeFilter?: string,
   ) {
     await assertEntityInScope(actor, entityType, entityId);
+    const conds: SQL[] = [
+      eq(crmActivities.workspaceId, actor.workspaceId),
+      eq(crmActivities.entityType, entityType),
+      eq(crmActivities.entityId, entityId),
+    ];
+    if (typeFilter && ["NOTE", "CALL", "EMAIL", "MEETING", "STATUS_CHANGE"].includes(typeFilter.toUpperCase())) {
+      conds.push(eq(crmActivities.type, typeFilter.toUpperCase() as any));
+    }
     const rows = await db
       .select()
       .from(crmActivities)
-      .where(
-        and(
-          eq(crmActivities.workspaceId, actor.workspaceId),
-          eq(crmActivities.entityType, entityType),
-          eq(crmActivities.entityId, entityId),
-        ),
-      )
+      .where(and(...conds))
       .orderBy(desc(crmActivities.occurredAt), desc(crmActivities.createdAt));
 
     const userMap = await fetchUserMap(rows.map((r) => r.createdById));

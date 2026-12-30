@@ -53,6 +53,9 @@ export const MAPPABLE_LEAD_FIELDS = [
   "guardianRelation",
   "guardianPhone",
   "guardianEmail",
+  "currentStatus",
+  "schoolCollege",
+  "age",
   "lastQualification",
   "boardUniversity",
   "passingYear",
@@ -76,6 +79,8 @@ export const MAPPABLE_LEAD_FIELDS = [
   "callAttempts",
   "nextFollowUpAt",
   "source",
+  "medium",
+  "campaign",
   "status",
   "notes",
 ] as const;
@@ -96,6 +101,9 @@ export const MAPPABLE_FIELDS_BY_VERTICAL: Record<
     "guardianRelation",
     "guardianPhone",
     "guardianEmail",
+    "currentStatus",
+    "schoolCollege",
+    "age",
     "lastQualification",
     "boardUniversity",
     "passingYear",
@@ -107,6 +115,8 @@ export const MAPPABLE_FIELDS_BY_VERTICAL: Record<
     "preferredCity",
     "budget",
     "source",
+    "medium",
+    "campaign",
     "status",
     "nextFollowUpAt",
     "notes",
@@ -128,6 +138,8 @@ export const MAPPABLE_FIELDS_BY_VERTICAL: Record<
     "expectedCloseDate",
     "budget",
     "source",
+    "medium",
+    "campaign",
     "status",
     "nextFollowUpAt",
     "notes",
@@ -146,6 +158,8 @@ export const MAPPABLE_FIELDS_BY_VERTICAL: Record<
     "callbackAt",
     "callAttempts",
     "source",
+    "medium",
+    "campaign",
     "status",
     "nextFollowUpAt",
     "notes",
@@ -226,6 +240,11 @@ const HEADER_ALIASES: Record<string, string[]> = {
   guardianRelation: ["guardianrelation", "guardian relation", "relation", "relationship"],
   guardianPhone: ["guardianphone", "guardian phone", "parent phone", "guardian mobile", "parent mobile"],
   guardianEmail: ["guardianemail", "guardian email", "parent email"],
+  currentStatus: ["currentstatus", "current status", "student status", "academic status"],
+  schoolCollege: ["schoolcollege", "school/college", "school college", "school", "current school", "current college"],
+  age: ["age", "student age"],
+  medium: ["medium", "lead medium", "utm medium"],
+  campaign: ["campaign", "lead campaign", "utm campaign"],
   lastQualification: ["lastqualification", "last qualification", "qualification", "education", "degree"],
   boardUniversity: ["boarduniversity", "board university", "board", "university", "board/university", "school board"],
   passingYear: ["passingyear", "passing year", "year of passing", "graduation year"],
@@ -384,6 +403,9 @@ interface NormalizedRowData {
   guardianPhoneDigits: string | null;
   guardianEmail: string | null;
   guardianEmailNorm: string | null;
+  currentStatus: string | null;
+  schoolCollege: string | null;
+  age: number | null;
   lastQualification: string | null;
   boardUniversity: string | null;
   passingYear: number | null;
@@ -407,6 +429,8 @@ interface NormalizedRowData {
   callAttempts: number | null;
   nextFollowUpAt: Date | null;
   source: (typeof LEAD_SOURCES)[number] | null;
+  medium: string | null;
+  campaign: string | null;
   status: string | null;
   customFields: Record<string, string | number | null>;
   notes: string | null;
@@ -494,8 +518,9 @@ function mapAndValidateRow(
         errors.push("Phone number has too few digits");
       }
     }
-  } else if (verticalType === "EDUCATION") {
-    errors.push("Phone number is required in Education mode");
+  }
+  if (!phoneDigits && !emailNorm) {
+    errors.push("Mobile or email is required");
   }
 
   const rawAltPhone = get("altPhone");
@@ -558,6 +583,7 @@ function mapAndValidateRow(
   const budget = parseMoneyCell(get("budget"), "budget amount", errors);
   const expectedValue = parseMoneyCell(get("expectedValue"), "expected value", errors);
   const passingYear = parseIntCell(get("passingYear"), "passing year", 1950, 2035, errors);
+  const age = parseIntCell(get("age"), "age", 1, 120, errors);
   const intakeYear = parseIntCell(get("intakeYear"), "intake year", 2020, 2045, errors);
   const callAttempts = parseIntCell(get("callAttempts"), "call attempts", 0, 10000, errors);
   const callbackAt = parseDateTimeCell(get("callbackAt"), "callback time", errors);
@@ -624,6 +650,9 @@ function mapAndValidateRow(
     guardianPhoneDigits,
     guardianEmail,
     guardianEmailNorm,
+    currentStatus: verticalType === "EDUCATION" ? strOpt("currentStatus", 80) : null,
+    schoolCollege: verticalType === "EDUCATION" ? strOpt("schoolCollege", 200) : null,
+    age: verticalType === "EDUCATION" ? age : null,
     lastQualification: strOpt("lastQualification", 120),
     boardUniversity: strOpt("boardUniversity", 150),
     passingYear,
@@ -647,6 +676,8 @@ function mapAndValidateRow(
     callAttempts,
     nextFollowUpAt,
     source,
+    medium: strOpt("medium", 120),
+    campaign: strOpt("campaign", 150),
     status,
     customFields: cfResult.values,
     notes: strOpt("notes", 10000),
@@ -667,6 +698,8 @@ interface ExistingLeadSnapshot {
   service: string | null;
   budget: string | null;
   source: (typeof LEAD_SOURCES)[number];
+  medium?: string | null;
+  campaign?: string | null;
   status: string;
   customFieldsJson: unknown;
   notes: string | null;
@@ -1261,6 +1294,9 @@ export class CrmImportService {
             patch.guardianEmail = r.guardianEmail;
             patch.guardianEmailNorm = r.guardianEmailNorm;
           }
+          if (r.currentStatus) patch.currentStatus = r.currentStatus;
+          if (r.schoolCollege) patch.schoolCollege = r.schoolCollege;
+          if (r.age !== null) patch.age = r.age;
           if (r.lastQualification) patch.lastQualification = r.lastQualification;
           if (r.boardUniversity) patch.boardUniversity = r.boardUniversity;
           if (r.passingYear !== null) patch.passingYear = r.passingYear;
@@ -1284,6 +1320,8 @@ export class CrmImportService {
           if (r.callAttempts !== null) patch.callAttempts = r.callAttempts;
           if (r.nextFollowUpAt) patch.nextFollowUpAt = r.nextFollowUpAt;
           if (r.source) patch.source = r.source;
+          if (r.medium) patch.medium = r.medium;
+          if (r.campaign) patch.campaign = r.campaign;
           if (r.status) patch.status = r.status;
           if (r.notes) patch.notes = r.notes;
           if (Object.keys(r.customFields).length > 0) {
@@ -1353,6 +1391,9 @@ export class CrmImportService {
           guardianEmail: r.guardianEmail,
           guardianEmailNorm: r.guardianEmailNorm,
           guardianConsentStatus: "UNKNOWN", // NEVER import guardian consent automatically
+          currentStatus: r.currentStatus,
+          schoolCollege: r.schoolCollege,
+          age: r.age,
           lastQualification: r.lastQualification,
           boardUniversity: r.boardUniversity,
           passingYear: r.passingYear,
@@ -1376,6 +1417,8 @@ export class CrmImportService {
           callAttempts: r.callAttempts ?? 0,
           nextFollowUpAt: r.nextFollowUpAt,
           source: r.source ?? "OTHER",
+          medium: r.medium,
+          campaign: r.campaign,
           status: r.status ?? defaultStage,
           customFieldsJson:
             Object.keys(r.customFields).length > 0 ? r.customFields : null,
@@ -1407,6 +1450,8 @@ export class CrmImportService {
           service: r.service,
           budget: r.budget,
           source: r.source ?? "OTHER",
+          medium: r.medium,
+          campaign: r.campaign,
           status: r.status ?? defaultStage,
           customFieldsJson: insertRow.customFieldsJson,
           notes: r.notes,
