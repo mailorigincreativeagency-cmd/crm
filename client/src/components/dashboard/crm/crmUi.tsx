@@ -179,17 +179,19 @@ export function LeadContactActions({
       <Tooltip>
         <TooltipTrigger asChild>
           {callBlocked ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size={showLabels ? "sm" : "icon"}
-              disabled
-              aria-label="Call blocked by DND"
-              className={`${showLabels ? "" : btnSize} cursor-not-allowed opacity-40`}
-            >
-              <Phone className="h-3.5 w-3.5" />
-              {showLabels && <span className="ml-1.5">Call (DND)</span>}
-            </Button>
+            <span className="inline-flex cursor-not-allowed" tabIndex={0}>
+              <Button
+                type="button"
+                variant="ghost"
+                size={showLabels ? "sm" : "icon"}
+                disabled
+                aria-label="Call blocked by DND"
+                className={`${showLabels ? "" : btnSize} pointer-events-none opacity-40`}
+              >
+                <Phone className="h-3.5 w-3.5" />
+                {showLabels && <span className="ml-1.5">Call (DND)</span>}
+              </Button>
+            </span>
           ) : (
             <Button
               asChild
@@ -216,17 +218,19 @@ export function LeadContactActions({
       <Tooltip>
         <TooltipTrigger asChild>
           {waBlocked ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size={showLabels ? "sm" : "icon"}
-              disabled
-              aria-label="WhatsApp blocked by DND"
-              className={`${showLabels ? "" : btnSize} cursor-not-allowed opacity-40`}
-            >
-              <MessageCircle className="h-3.5 w-3.5" />
-              {showLabels && <span className="ml-1.5">WhatsApp (DND)</span>}
-            </Button>
+            <span className="inline-flex cursor-not-allowed" tabIndex={0}>
+              <Button
+                type="button"
+                variant="ghost"
+                size={showLabels ? "sm" : "icon"}
+                disabled
+                aria-label="WhatsApp blocked by DND"
+                className={`${showLabels ? "" : btnSize} pointer-events-none opacity-40`}
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                {showLabels && <span className="ml-1.5">WhatsApp (DND)</span>}
+              </Button>
+            </span>
           ) : (
             <Button
               asChild

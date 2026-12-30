@@ -5,6 +5,7 @@ import App from "./App.tsx";
 import { BrowserRouter } from "react-router-dom";
 import { ThemeProvider } from "next-themes";
 import { Toaster } from "./components/ui/sonner.tsx";
+import { TooltipProvider } from "./components/ui/tooltip.tsx";
 import AuthInitializer from "./components/inhance_ux/AuthInitializer.tsx";
 
 createRoot(document.getElementById("root")!).render(
@@ -16,12 +17,14 @@ createRoot(document.getElementById("root")!).render(
       storageKey="origin-crm-theme"
       disableTransitionOnChange
     >
-      <AuthInitializer>
-        <BrowserRouter>
-          <App />
-          <Toaster position="top-center" />
-        </BrowserRouter>
-      </AuthInitializer>
+      <TooltipProvider>
+        <AuthInitializer>
+          <BrowserRouter>
+            <App />
+            <Toaster position="top-center" />
+          </BrowserRouter>
+        </AuthInitializer>
+      </TooltipProvider>
     </ThemeProvider>
   </StrictMode>,
 );
